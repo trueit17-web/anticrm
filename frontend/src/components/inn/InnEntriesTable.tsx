@@ -221,8 +221,8 @@ function NewEntryRow({
   categories: string[];
 }) {
   const [inn, setInn] = useState("");
-  const [contacts, setContacts] = useState("0");
-  const [transferred, setTransferred] = useState("0");
+  const [contacts, setContacts] = useState("");
+  const [transferred, setTransferred] = useState("");
   const [called, setCalled] = useState(false);
   const [category, setCategory] = useState("");
   const [note, setNote] = useState("");
@@ -243,8 +243,8 @@ function NewEntryRow({
       note: note.trim() || null,
     });
     setInn("");
-    setContacts("0");
-    setTransferred("0");
+    setContacts("");
+    setTransferred("");
     setCalled(false);
     setCategory("");
     setNote("");
