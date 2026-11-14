@@ -312,7 +312,12 @@ function DayAppealsTable({ appeals }: { appeals: Appeal[] }) {
         <tbody>
           {appeals.map((a) => (
             <tr key={a.id}>
-              <td className="col-center">
+              <td className="col-center date-cell">
+                {a.source && (
+                  <span className="source-watermark" title={`Чья база: ${a.source}`}>
+                    {a.source.charAt(0).toUpperCase()}
+                  </span>
+                )}
                 <EmployeeNameButton id={a.operator.id} fullName={a.operator.fullName} />
                 <br />
                 {new Date(a.date).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" })}
