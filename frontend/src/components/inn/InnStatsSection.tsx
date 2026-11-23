@@ -9,7 +9,7 @@ import {
   SelectOption,
   UserSummary,
 } from "../../types";
-import { IconCheck, IconRestore, IconTrash } from "../icons";
+import { IconCheck, IconCopy, IconRestore, IconTrash } from "../icons";
 import { rusprofileSearchUrl } from "../../lib/rusprofile";
 
 function formatChangedAt(iso: string): string {
@@ -191,6 +191,7 @@ function StatsEntryRow({
   adminFields,
   dateEditable = true,
   historyEnabled = false,
+  copyInn = false,
   showOperator,
   columnCount,
   categories,
@@ -202,6 +203,8 @@ function StatsEntryRow({
 }: {
   entry: InnEntryWithOperator | InnEntry;
   editable: boolean;
+  // Manager's own list: a copy-to-clipboard button right of the ИНН.
+  copyInn?: boolean;
   // Company name/region are only editable in the ADMIN bulk-edit view
   // (cleaning up bulk-imported data) — a manager's own list mirrors what
   // the personal drawer already lets them touch: ИНН/counts/called/
@@ -231,6 +234,22 @@ function StatsEntryRow({
   const [note, setNote] = useState(entry.note ?? "");
   const [refreshing, setRefreshing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopyInn() {
+    try {
+      await navigator.clipboard.writeText(entry.inn);
+    } catch {
+      const el = document.createElement("textarea");
+      el.value = entry.inn;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand("copy");
+      el.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  }
 
   // Unlike the "seed only on interaction start" pattern used elsewhere for
   // poll-safety, this row's entry only ever changes as the direct result of
@@ -365,6 +384,7 @@ function StatsEntryRow({
         )}
       </td>
       <td>
+        <div className={copyInn ? "inn-value-row" : undefined}>
         {/^\d{10}$|^\d{12}$/.test(entry.inn) ? (
           <a
             className="inn-col-truncate inn-value-link"
@@ -380,6 +400,18 @@ function StatsEntryRow({
             {entry.inn}
           </span>
         )}
+        {copyInn && (
+          <button
+            type="button"
+            className="icon-btn inn-copy-btn"
+            onClick={handleCopyInn}
+            title={copied ? "Скопировано" : "Скопировать ИНН"}
+            aria-label="Скопировать ИНН"
+          >
+            {copied ? <IconCheck width={14} height={14} /> : <IconCopy width={14} height={14} />}
+          </button>
+        )}
+        </div>
       </td>
       <td className="col-num">
         {editable ? (
@@ -503,11 +535,13 @@ function StatsEntriesTable({
   onDistribute,
   onDelete,
   onSetAllCalled,
+  copyInn = false,
 }: {
   entries: (InnEntryWithOperator | InnEntry)[];
   editable: boolean;
   adminFields?: boolean;
   historyEnabled?: boolean;
+  copyInn?: boolean;
   showOperator: boolean;
   categories: string[];
   operators: UserSummary[];
@@ -577,6 +611,7 @@ function StatsEntriesTable({
               editable={editable}
               adminFields={adminFields}
               historyEnabled={historyEnabled}
+              copyInn={copyInn}
               showOperator={showOperator}
               columnCount={columnCount}
               categories={categories}
@@ -795,6 +830,7 @@ function MyEntriesList({
       entries={entries}
       editable
       adminFields={false}
+      copyInn
       showOperator={false}
       categories={categories}
       operators={[]}

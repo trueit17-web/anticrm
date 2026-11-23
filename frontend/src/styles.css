@@ -3822,3 +3822,25 @@ body.col-resizing .col-resizer::after {
     transition: none;
   }
 }
+
+.inn-value-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.inn-value-row .inn-col-truncate {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.inn-copy-btn {
+  flex: 0 0 auto;
+  padding: 2px;
+  min-height: 0;
+  color: var(--muted);
+}
+
+.inn-copy-btn:hover {
+  color: var(--primary-dark);
+}
