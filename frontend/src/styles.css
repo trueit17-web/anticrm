@@ -3849,3 +3849,8 @@ body.col-resizing .col-resizer::after {
   color: var(--success, #16a34a);
   font-weight: 700;
 }
+
+.call-card-address {
+  font-size: 1.2em;
+  font-weight: 800;
+}
