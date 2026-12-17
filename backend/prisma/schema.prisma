@@ -476,6 +476,8 @@ model ContactBatch {
   branch       Branch   @relation(fields: [branchId], references: [id])
   fileName     String
   totalCount   Int
+  // Only the active batch feeds the call queue; at most one per branch.
+  isActive     Boolean  @default(false)
   uploadedById Int
   uploadedBy   User     @relation("ContactBatchUploader", fields: [uploadedById], references: [id])
   createdAt    DateTime @default(now())

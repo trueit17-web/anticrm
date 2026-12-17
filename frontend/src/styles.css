@@ -3844,3 +3844,8 @@ body.col-resizing .col-resizer::after {
 .inn-copy-btn:hover {
   color: var(--primary-dark);
 }
+
+.batch-active-badge {
+  color: var(--success, #16a34a);
+  font-weight: 700;
+}

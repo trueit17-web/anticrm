@@ -116,3 +116,68 @@ export async function lookupSocialFundAddress(
 
   return { city, address: null };
 }
+
+// Minimal RFC-4180 CSV reader (quoted fields, "" escapes, CRLF) — enough for
+// the "Город,Адрес" file produced by exportSocialFundOfficesCsv.
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  const src = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"' && src[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && src[i + 1] === "\n") i++;
+      row.push(field);
+      field = "";
+      if (row.some((f) => f.trim())) rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  row.push(field);
+  if (row.some((f) => f.trim())) rows.push(row);
+  return rows;
+}
+
+// Bulk-loads "Город,Адрес" rows: a city that already exists (case-insensitive)
+// gets its address updated, new ones are added. Header row is skipped.
+export async function importSocialFundOfficesCsv(text: string) {
+  const rows = parseCsv(text);
+  if (rows.length && /^город$/i.test(rows[0][0].trim())) rows.shift();
+
+  let added = 0;
+  let updated = 0;
+  let skipped = 0;
+  const seen = new Set<string>();
+  for (const [rawCity, rawAddress] of rows) {
+    const city = rawCity?.trim();
+    const address = stripPostalIndex((rawAddress ?? "").trim());
+    if (!city || !address || seen.has(city.toLowerCase())) {
+      skipped++;
+      continue;
+    }
+    seen.add(city.toLowerCase());
+    const existing = await findByCityInsensitive(city);
+    if (existing) {
+      if (existing.address !== address) {
+        await prisma.socialFundOffice.update({ where: { id: existing.id }, data: { address } });
+        updated++;
+      }
+    } else {
+      await prisma.socialFundOffice.create({ data: { city, address } });
+      added++;
+    }
+  }
+  return { added, updated, skipped };
+}

@@ -365,6 +365,7 @@ export interface ContactBatch {
   id: number;
   fileName: string;
   totalCount: number;
+  isActive: boolean;
   uploadedBy: { id: number; fullName: string };
   createdAt: string;
   counts: Partial<Record<ContactStatus, number>>;

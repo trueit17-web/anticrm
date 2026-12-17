@@ -6,6 +6,7 @@ import {
   deleteSocialFundOffice,
   DuplicateCityError,
   exportSocialFundOfficesCsv,
+  importSocialFundOfficesCsv,
   listSocialFundOffices,
   lookupSocialFundAddress,
   searchSocialFundOffices,
@@ -99,5 +100,11 @@ export async function lookupSocialFundOfficeHandler(req: Request, res: Response)
     return res.status(400).json({ error: "Укажите адрес или регион" });
   }
   const result = await lookupSocialFundAddress(parsed.data.address ?? "", parsed.data.region);
+  res.json(result);
+}
+
+export async function importSocialFundOfficesHandler(req: Request, res: Response) {
+  if (!req.file) return res.status(400).json({ error: "Файл не передан" });
+  const result = await importSocialFundOfficesCsv(req.file.buffer.toString("utf8"));
   res.json(result);
 }

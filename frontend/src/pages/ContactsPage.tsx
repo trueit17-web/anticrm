@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { api, ApiError, getActiveBranchId } from "../api/client";
@@ -70,7 +70,9 @@ function UploadSection({ onUploaded }: { onUploaded: () => void }) {
         построчно «Метка: значение»: «Имя:», «Дата рождения:», «Основной номер:», «Номер
         телефона:» (доп. номера), остальные строки идут в доп. инфу; контакты разделяются строкой
         «-----». Номера приводятся к единому виду (+7…); повторы внутри файла и номера, уже
-        имеющиеся в базе филиала, повторно не добавляются.
+        имеющиеся в базе филиала, повторно не добавляются. База общая для всех менеджеров
+        филиала; первая загруженная становится активной, остальные включаются кнопкой
+        «Активировать» в списке баз.
       </p>
       <form className="inline-form" onSubmit={handleUpload}>
         <input type="file" accept=".csv,.xlsx,.txt" onChange={handleFileChange} />
@@ -94,6 +96,22 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
   error: string | null;
   onDeleted: () => void;
 }) {
+  const [activatingId, setActivatingId] = useState<number | null>(null);
+  const [activateError, setActivateError] = useState<string | null>(null);
+
+  async function handleActivate(id: number) {
+    setActivatingId(id);
+    setActivateError(null);
+    try {
+      await api.post(`/contacts/batches/${id}/activate`);
+      onDeleted();
+    } catch (err) {
+      setActivateError(err instanceof ApiError ? err.message : "Не удалось активировать базу");
+    } finally {
+      setActivatingId(null);
+    }
+  }
+
   const [confirmingId, setConfirmingId] = useState<number | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -115,6 +133,8 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
   return (
     <section className="admin-field-card fit-content">
       <h2>Загруженные базы{batches.length > 0 ? ` (${batches.length})` : ""}</h2>
+      <p className="muted">В работе (очередь на прозвон) — только активная база.</p>
+      {activateError && <p className="error-text">{activateError}</p>}
       {loading && <p className="muted">Загрузка...</p>}
       {error && <p className="error-text">{error}</p>}
       {!loading && !error && batches.length === 0 && <p className="muted">Баз пока нет.</p>}
@@ -132,6 +152,7 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
               return (
                 <li key={b.id}>
                   <span>
+                    {b.isActive && <strong className="batch-active-badge">● Активная </strong>}
                     {b.fileName} — {b.totalCount} шт., {formatDateTime(b.createdAt)},{" "}
                     <EmployeeNameButton id={b.uploadedBy.id} fullName={b.uploadedBy.fullName} />
                     <br />
@@ -158,6 +179,12 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
                       </button>
                     </span>
                   ) : (
+                    <span className="admin-option-actions">
+                    {!b.isActive && (
+                      <button className="secondary" disabled={activatingId === b.id} onClick={() => handleActivate(b.id)}>
+                        {activatingId === b.id ? "..." : "Активировать"}
+                      </button>
+                    )}
                     <button
                       className="delete-x"
                       title="Удалить базу"
@@ -166,6 +193,7 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
                     >
                       <IconTrash width={13} height={13} />
                     </button>
+                    </span>
                   )}
                 </li>
               );
@@ -369,6 +397,32 @@ function SocialFundOfficesSection({ count, loading, error, onChanged }: {
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState<string | null>(null);
+
+  async function handleImport(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImporting(true);
+    setImportMsg(null);
+    setDownloadError(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const r = await api.upload<{ added: number; updated: number; skipped: number }>(
+        "/contacts/social-fund-offices/import",
+        formData
+      );
+      setImportMsg(`Добавлено ${r.added}, обновлено ${r.updated}, пропущено ${r.skipped}.`);
+      onChanged();
+    } catch (err) {
+      setDownloadError(err instanceof ApiError ? err.message : "Не удалось загрузить CSV");
+    } finally {
+      setImporting(false);
+    }
+  }
 
   async function handleDownload() {
     setDownloading(true);
@@ -399,7 +453,12 @@ function SocialFundOfficesSection({ count, loading, error, onChanged }: {
         <button type="button" className="secondary" onClick={handleDownload} disabled={downloading}>
           {downloading ? "Скачивание..." : "Скачать CSV"}
         </button>
+        <button type="button" className="secondary" disabled={importing} onClick={() => importInputRef.current?.click()}>
+          {importing ? "Загрузка..." : "Загрузить CSV"}
+        </button>
+        <input ref={importInputRef} type="file" accept=".csv" hidden onChange={handleImport} />
       </div>
+      {importMsg && <p className="muted">{importMsg}</p>}
       {downloadError && <p className="error-text">{downloadError}</p>}
       {editing && <SfrEditorModal onClose={() => setEditing(false)} onChanged={onChanged} />}
     </section>
@@ -568,8 +627,7 @@ function QueueSection({ queue, loading, error, onClaimed }: {
 export function ContactsPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "ADMIN" || user?.role === "SUPERADMIN";
-  const isManager = user?.role === "MANAGER";
-  const canUpload = isAdmin || isManager;
+  const canUpload = isAdmin;
 
   // Defaults to enabled so the page doesn't flash a "disabled" message while
   // /branches/mine is still loading — the backend enforces the flag anyway.

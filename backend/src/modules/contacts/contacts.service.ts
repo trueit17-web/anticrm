@@ -67,8 +67,11 @@ export async function createBatch(
     return { batch: null, parsed, added: 0, duplicatesInFile, alreadyInBranch };
   }
 
+  // The first base in a branch goes straight into work; later ones wait
+  // until an admin activates them (activateBatch).
+  const hasActive = (await prisma.contactBatch.count({ where: { branchId, isActive: true } })) > 0;
   const batch = await prisma.contactBatch.create({
-    data: { branchId, uploadedById, fileName, totalCount: added },
+    data: { branchId, uploadedById, fileName, totalCount: added, isActive: !hasActive },
   });
   await prisma.contact.createMany({
     data: toInsert.map((r) => ({
@@ -137,18 +140,24 @@ export async function deleteBatch(id: number, branchId: number): Promise<DeleteB
   });
 }
 
-// A batch uploaded by an admin/superadmin is shared — any manager can pull
-// from it. A batch a manager uploaded themselves stays private to them; no
-// one else sees it in the queue (admins still see it in Загруженные базы).
-function visibleQueueWhere(branchId: number, userId: number): Prisma.ContactWhereInput {
-  return {
-    branchId,
-    status: ContactStatus.NEW,
-    OR: [
-      { batch: { uploadedBy: { role: { in: [Role.ADMIN, Role.SUPERADMIN] } } } },
-      { batch: { uploadedById: userId } },
-    ],
-  };
+// One shared queue per branch: only contacts from the branch's active batch
+// are handed out, in upload order. Switching the active batch (activateBatch)
+// swaps what the whole branch calls through; contacts already claimed from
+// the previous batch stay with their managers until resolved.
+function visibleQueueWhere(branchId: number, _userId?: number): Prisma.ContactWhereInput {
+  return { branchId, status: ContactStatus.NEW, batch: { isActive: true } };
+}
+
+export type ActivateBatchResult = { ok: true } | { ok: false; error: "not_found" };
+
+export async function activateBatch(id: number, branchId: number): Promise<ActivateBatchResult> {
+  return prisma.$transaction(async (tx) => {
+    const batch = await tx.contactBatch.findFirst({ where: { id, branchId }, select: { id: true } });
+    if (!batch) return { ok: false, error: "not_found" };
+    await tx.contactBatch.updateMany({ where: { branchId, isActive: true, id: { not: id } }, data: { isActive: false } });
+    await tx.contactBatch.update({ where: { id }, data: { isActive: true } });
+    return { ok: true };
+  });
 }
 
 // The page groups the whole queue by organization ИНН client-side, so it

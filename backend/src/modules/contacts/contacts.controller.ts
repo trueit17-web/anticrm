@@ -6,6 +6,7 @@ import { parseContactsFile } from "../../utils/parseContactsFile";
 import { lookupOrganizationByInn } from "../../utils/dadataLookup";
 import { getDadataApiKey } from "../branches/branches.service";
 import {
+  activateBatch,
   claimContact,
   claimNext,
   convertToAppeal,
@@ -87,6 +88,16 @@ export async function deleteBatchHandler(req: Request, res: Response) {
       activeCount: result.activeCount,
     });
   }
+  res.status(204).send();
+}
+
+export async function activateBatchHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) {
+    return res.status(400).json({ error: "Выберите филиал" });
+  }
+  const result = await activateBatch(Number(req.params.id), branchId);
+  if (!result.ok) return res.status(404).json({ error: "База не найдена" });
   res.status(204).send();
 }
 

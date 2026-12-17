@@ -6,6 +6,7 @@ import { contactsUpload } from "../../middleware/contactsUpload";
 import { resolveBranchId } from "../../utils/branchScope";
 import { isContactsEnabled } from "../branches/branches.service";
 import {
+  activateBatchHandler,
   claimContactHandler,
   claimNextHandler,
   convertToAppealHandler,
@@ -24,6 +25,7 @@ import {
   createSocialFundOfficeHandler,
   deleteSocialFundOfficeHandler,
   exportSocialFundOfficesHandler,
+  importSocialFundOfficesHandler,
   listSocialFundOfficesHandler,
   lookupSocialFundOfficeHandler,
   searchSocialFundOfficesHandler,
@@ -48,16 +50,20 @@ contactsRouter.use(
   })
 );
 
-// Uploading a client base — admin manages the shared queue; a manager may
-// also upload, but their batch stays visible only to them (see
-// contacts.service.ts's listQueue/claimNext scoping).
+// Uploading a client base — admin only; one shared queue per branch, fed by
+// the branch's active batch (see contacts.service.ts's visibleQueueWhere).
 contactsRouter.post(
   "/upload",
-  requireRole(Role.MANAGER, Role.ADMIN, Role.SUPERADMIN),
+  requireRole(Role.ADMIN, Role.SUPERADMIN),
   contactsUpload.single("file"),
   asyncHandler(uploadBatchHandler)
 );
 contactsRouter.get("/batches", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(listBatchesHandler));
+contactsRouter.post(
+  "/batches/:id/activate",
+  requireRole(Role.ADMIN, Role.SUPERADMIN),
+  asyncHandler(activateBatchHandler)
+);
 contactsRouter.delete(
   "/batches/:id",
   requireRole(Role.ADMIN, Role.SUPERADMIN),
@@ -136,6 +142,12 @@ contactsRouter.get(
   "/social-fund-offices/export",
   requireRole(Role.ADMIN, Role.SUPERADMIN),
   asyncHandler(exportSocialFundOfficesHandler)
+);
+contactsRouter.post(
+  "/social-fund-offices/import",
+  requireRole(Role.ADMIN, Role.SUPERADMIN),
+  contactsUpload.single("file"),
+  asyncHandler(importSocialFundOfficesHandler)
 );
 contactsRouter.post(
   "/social-fund-offices",
