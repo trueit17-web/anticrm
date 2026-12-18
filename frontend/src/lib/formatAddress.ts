@@ -6,6 +6,7 @@
 
 import { expandAbbreviations } from "./expandAbbreviations";
 import { KNOWN_CITIES } from "./knownCities";
+import { RUSSIAN_CITIES } from "./russianCities";
 
 interface Parsed {
   district: string;
@@ -47,7 +48,7 @@ const SETTLEMENT_TYPES: Record<string, string> = {
   дер: "дер.", деревня: "дер.",
   пгт: "пгт", рп: "пгт",
   "ст-ца": "ст-ца", станица: "ст-ца",
-  х: "х.", хутор: "х.", хут: "х.",
+  х: "х.", хутор: "х.", хут: "х.", ст: "ст-ца",
 };
 
 // Cities recognised even without "г." — the region capitals and the towns of
@@ -161,11 +162,13 @@ function preprocess(variant: string): string {
   t = t.replace(new RegExp(`(^|[\\s,])(?:(?:респ\\.?|республика)\\s*(?:${REPUBLICS})|(?:${REPUBLICS})\\s+(?:респ\\.?|республика))(?=[\\s,.]|$)`, "g"), "$1, ");
   t = t.replace(new RegExp(`^[\\s,.-]*(?:${REPUBLICS}|[а-я-]+ (?:край|округ)|хмао|янао|югра)(?=[\\s,])`), " ");
   // A lone region adjective opening the line: "челябинская магнитогорск …".
-  if (!STARTS_WITH_NAME.test(t)) t = t.replace(/^[\s,.-]*(?:[а-я-]+(?:ская|цкая|ский|цкий)\s+)+(?=[а-я-]+[\s,])/, " ");
+  if (!STARTS_WITH_NAME.test(t)) t = t.replace(/^[\s,.-]*(?:[а-я-]+(?:ская|цкая|ский|цкий)\s+)+(?=[а-я-]+[\s,])/, (m) =>
+    m.split(/[\s,.-]+(?=[а-я])/).some((w) => ALL_CITIES.has(w.trim())) ? m : " "
+  );
   return t.replace(/\s+/g, " ").trim();
 }
 
-const ALL_CITIES = new Set([...KNOWN_CITIES, ...MAJOR_CITIES].map((c) => c.replace(/ё/g, "е")));
+const ALL_CITIES = new Set([...RUSSIAN_CITIES, ...KNOWN_CITIES, ...MAJOR_CITIES].map((c) => c.replace(/ё/g, "е")));
 
 // Cities written as "г. X" somewhere in the cell, on top of the known ones.
 function citiesInCell(variants: string[]): Set<string> {
@@ -225,7 +228,8 @@ function parseVariant(variant: string, cities: Set<string>): Parsed | null {
     // Region / district adjectives in front of the city add nothing.
     const head = text
       .slice(0, city.start)
-      .replace(/[а-я-]+(?:ский|цкий|ская|цкая)(?=[\s,])(?!\s+(?:р-н|р-он|район|ул|пр|пер|ш|шоссе|наб|мкр)(?![а-я]))/g, "");
+      .replace(/[а-я-]+(?:ский|цкий|ская|цкая)(?=[\s,])(?!\s+(?:р-н|р-он|район|ул|пр|пер|ш|шоссе|наб|мкр)(?![а-я]))/g, "")
+      .replace(/(^|[\s,])\d{1,2}(?=[\s,]*$)/, "$1");
     const escaped = city.name.replace(/-/g, "\\-");
     const repeats = new RegExp(`(^|[\\s,])(?:(?:г|гор|город)\\.?\\s*)?${escaped}(?:\\s+г\\.?)?(?=[\\s,.]|$)`, "g");
     text = `${head}, ${text.slice(city.end).replace(repeats, "$1,")}`;
@@ -428,7 +432,7 @@ function format(p: Parsed): string {
   if (p.locality) out.push(capitalizeName(p.locality));
   if (p.street) out.push(`${p.streetType} ${capitalizeName(p.street)}`);
   if (p.house) out.push(`д. ${p.house}`);
-  if (p.corpus) out.push(`корп. ${p.corpus}`);
+  if (p.corpus && p.corpus !== "0") out.push(`корп. ${p.corpus}`);
   if (p.building) out.push(`стр. ${p.building}`);
   if (p.flat) out.push(`кв. ${p.flat}`);
   return out.join(", ");
