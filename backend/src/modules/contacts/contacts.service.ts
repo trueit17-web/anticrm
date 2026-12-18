@@ -696,14 +696,21 @@ export async function backfillContactTimeGroups() {
 
 function splitExtraInfo(extraInfo: string | null): { label: string; value: string }[] {
   if (!extraInfo) return [];
-  return extraInfo
-    .split(";")
-    .map((part) => {
-      const sep = part.indexOf(":");
-      if (sep === -1) return { label: "Доп. инфа", value: part.trim() };
-      return { label: part.slice(0, sep).trim(), value: part.slice(sep + 1).trim() };
-    })
-    .filter((f) => f.value);
+  const fields: { label: string; value: string }[] = [];
+  let address: { label: string; value: string } | null = null;
+  for (const part of extraInfo.split(";")) {
+    const sep = part.indexOf(":");
+    if (sep === -1) {
+      // An address cell is often a ";"-separated list of spellings.
+      if (address && part.trim()) address.value += `; ${part.trim()}`;
+      else fields.push({ label: "Доп. инфа", value: part.trim() });
+      continue;
+    }
+    const field = { label: part.slice(0, sep).trim(), value: part.slice(sep + 1).trim() };
+    address = /^(адрес|адрес клиента|address)$/i.test(field.label) ? field : null;
+    fields.push(field);
+  }
+  return fields.filter((f) => f.value);
 }
 
 // Same shape as an upload (Телефон, Имя, then one column per extra field), so

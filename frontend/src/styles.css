@@ -3855,6 +3855,11 @@ body.col-resizing .col-resizer::after {
   font-weight: 800;
 }
 
+.call-card-other-addresses summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
 /* Callback reminder (pet as messenger) */
 .callback-reminder {
   position: fixed;

@@ -77,16 +77,22 @@ export function parseExtraInfo(extraInfo: string | null | undefined): ParsedExtr
   let depositTotal: string | null = null;
   const rest: ExtraInfoField[] = [];
 
+  // An address cell is often itself a ";"-separated list of spellings, so
+  // unlabelled parts right after the address belong to it.
+  let inAddress = false;
+
   for (const part of extraInfo.split(";").map((p) => p.trim())) {
     if (!part) continue;
     const sep = part.indexOf(":");
     if (sep === -1) {
-      rest.push({ label: null, value: part });
+      if (inAddress) address = `${address}; ${part}`;
+      else rest.push({ label: null, value: part });
       continue;
     }
     const label = part.slice(0, sep).trim();
     const value = part.slice(sep + 1).trim();
     const labelLower = label.toLowerCase();
+    inAddress = ADDRESS_LABELS.includes(labelLower);
     // Captured but NOT removed from `rest` (falls through to the else below)
     // so it still shows in the generic list; the call card just also reads
     // these off the parsed result directly.

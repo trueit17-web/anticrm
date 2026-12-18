@@ -5,7 +5,7 @@ import { detectMobileOperator } from "../lib/mobileOperator";
 import { DEPOSIT_LABELS, fullNameIncludesBirthDate, parseExtraInfo, REGION_LABELS } from "../lib/contactExtraInfo";
 import { regionLocalTime } from "../lib/regionTime";
 import { formatMoney } from "../lib/money";
-import { formatAddress } from "../lib/formatAddress";
+import { normalizeAddress } from "../lib/formatAddress";
 import { IconPhone, IconX } from "./icons";
 
 // "Звонить!" — grabs the next contact off the shared queue and shows it as
@@ -139,7 +139,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
           // still overwrite it before pressing "Передать".
           if (depositTotal) setDep(depositTotal);
           if (inn) lookupOrg(inn, generation);
-          if (address || region) lookupSfr(address ?? "", region, generation);
+          if (address || region) lookupSfr(address ? normalizeAddress(address).main : "", region, generation);
         }
       })
       .catch((err) => {
@@ -255,6 +255,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
   // duplicate region entry from the generic list below.
   const restNoRegion = rest.filter((f) => !(f.label && REGION_LABELS.includes(f.label.toLowerCase())));
   const regionTime = regionLocalTime(region);
+  const clientAddress = address ? normalizeAddress(address) : null;
   const showBirthDateSeparately = birthDate && !fullNameIncludesBirthDate(contact?.fullName, birthDate);
   const title = contact
     ? [contact.fullName || "Без имени", showBirthDateSeparately ? birthDate : null].filter(Boolean).join(", ")
@@ -323,8 +324,16 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
                         <div>
                           <strong>Адрес клиента: </strong>
                           <strong className="call-card-address" title={address}>
-                            {formatAddress(address)}
+                            {clientAddress?.main}
                           </strong>
+                          {clientAddress && clientAddress.others.length > 0 && (
+                            <details className="call-card-other-addresses">
+                              <summary>Другие адреса: {clientAddress.others.length}</summary>
+                              {clientAddress.others.map((other, i) => (
+                                <div key={i}>{other}</div>
+                              ))}
+                            </details>
+                          )}
                         </div>
                       )}
                       {address && (
