@@ -9,6 +9,7 @@ import {
   exportBatchWorkbook,
   getRegionSummary,
   setBatchActive,
+  setCallWindowsEnabled,
   claimContact,
   claimNext,
   convertToAppeal,
@@ -102,6 +103,19 @@ export async function setBatchActiveHandler(req: Request, res: Response) {
     if (result.error === "archived") return res.status(409).json({ error: "База в архиве — активировать её нельзя" });
     return res.status(404).json({ error: "База не найдена" });
   }
+  res.status(204).send();
+}
+
+const windowsSchema = z.object({ enabled: z.boolean() });
+
+export async function setCallWindowsHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) {
+    return res.status(400).json({ error: "Выберите филиал" });
+  }
+  const parsed = windowsSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
+  await setCallWindowsEnabled(branchId, parsed.data.enabled);
   res.status(204).send();
 }
 

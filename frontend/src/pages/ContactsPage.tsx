@@ -158,7 +158,7 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
   return (
     <section className="admin-field-card fit-content">
       <h2>Загруженные базы{activeBatches.length > 0 ? ` (${activeBatches.length})` : ""}</h2>
-      <p className="muted">В очередь на прозвон попадают контакты активных баз (можно включить несколько), и только когда у региона контакта открыто окно обзвона.</p>
+      <p className="muted">В очередь на прозвон попадают контакты активных баз (можно включить несколько); при включённом автопереключении по региону — только пока у региона контакта открыто окно обзвона.</p>
       {activateError && <p className="error-text">{activateError}</p>}
       {deleteInfo && <p className="muted">{deleteInfo}</p>}
       {loading && <p className="muted">Загрузка...</p>}
@@ -267,17 +267,36 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
 // Region / call-window summary
 // ---------------------------------------------------------------------------
 
-function RegionSummarySection({ reloadKey }: { reloadKey: unknown }) {
+function RegionSummarySection({ reloadKey, onToggled }: { reloadKey: unknown; onToggled: () => void }) {
   const [groups, setGroups] = useState<RegionSummaryGroup[]>([]);
+  const [enabled, setEnabled] = useState(true);
+  const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     api
-      .get<{ groups: RegionSummaryGroup[] }>("/contacts/region-summary")
-      .then((res) => setGroups(res.groups))
+      .get<{ enabled: boolean; groups: RegionSummaryGroup[] }>("/contacts/region-summary")
+      .then((res) => {
+        setGroups(res.groups);
+        setEnabled(res.enabled);
+      })
       .catch((err) => setError(err instanceof ApiError ? err.message : "Не удалось загрузить сводку"));
   }, [reloadKey]);
+
+  async function handleToggle(next: boolean) {
+    setSwitching(true);
+    setError(null);
+    try {
+      await api.patch("/contacts/call-windows", { enabled: next });
+      setEnabled(next);
+      onToggled();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Не удалось переключить");
+    } finally {
+      setSwitching(false);
+    }
+  }
 
   function toggle(g: string) {
     setOpen((prev) => {
@@ -292,7 +311,14 @@ function RegionSummarySection({ reloadKey }: { reloadKey: unknown }) {
   return (
     <section className="admin-field-card fit-content">
       <h2>Контакты по регионам и времени обзвона</h2>
+      <label className="region-switch">
+        <input type="checkbox" checked={enabled} disabled={switching} onChange={(e) => handleToggle(e.target.checked)} />
+        Автоматически включать регионы по времени
+      </label>
       <p className="muted">
+        {enabled
+          ? "Контакт попадает в очередь, только пока у его региона открыто окно обзвона."
+          : "Выключено: в очередь идут контакты активных баз в любое время, окна не учитываются."}{" "}
         Только контакты, ещё не взятые в работу. Время — киевское (как у ТФ). Всего: {total}.
       </p>
       {error && <p className="error-text">{error}</p>}
@@ -313,10 +339,15 @@ function RegionSummarySection({ reloadKey }: { reloadKey: unknown }) {
                     {open.has(g.group) ? "▾" : "▸"} <strong>{g.label}</strong>
                     <br />
                     <span className="muted">
-                      {g.windowText} ·{" "}
-                      <span className={g.openNow ? "region-open" : "region-closed"}>
-                        {g.openNow ? "окно открыто" : "окно закрыто"}
-                      </span>
+                      {g.windowText}
+                      {enabled && (
+                        <>
+                          {" "}·{" "}
+                          <span className={g.openNow ? "region-open" : "region-closed"}>
+                            {g.openNow ? "окно открыто" : "окно закрыто"}
+                          </span>
+                        </>
+                      )}
                     </span>
                   </td>
                   <td className="col-num">{g.total}</td>
@@ -899,7 +930,7 @@ export function ContactsPage() {
                   error={batchesError}
                   onDeleted={handleClaimedOrChanged}
                 />
-                <RegionSummarySection reloadKey={batches} />
+                <RegionSummarySection reloadKey={batches} onToggled={handleClaimedOrChanged} />
               </div>
               <div className="contacts-col-queue">
                 <QueueSection queue={queue} loading={queueLoading} error={queueError} onClaimed={handleClaimedOrChanged} />

@@ -3926,3 +3926,14 @@ body.col-resizing .col-resizer::after {
   color: #b45309;
   font-weight: 600;
 }
+
+.region-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.region-switch input {
+  width: auto;
+}

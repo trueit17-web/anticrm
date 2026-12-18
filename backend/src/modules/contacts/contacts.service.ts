@@ -161,15 +161,25 @@ export async function deleteBatch(id: number, branchId: number): Promise<DeleteB
 // are handed out, in upload order. Switching the active batch (activateBatch)
 // swaps what the whole branch calls through; contacts already claimed from
 // the previous batch stay with their managers until resolved.
-function visibleQueueWhere(branchId: number, _userId?: number): Prisma.ContactWhereInput {
+function visibleQueueWhere(branchId: number, windowsEnabled: boolean): Prisma.ContactWhereInput {
   return {
     branchId,
     status: ContactStatus.NEW,
     batch: { isActive: true },
     // Only contacts whose region's call window is open right now (null =
-    // not classified yet, treated as unrestricted).
-    OR: [{ timeGroup: { in: openGroups() } }, { timeGroup: null }],
+    // not classified yet, treated as unrestricted) — unless the branch has
+    // the automatic switching turned off.
+    ...(windowsEnabled ? { OR: [{ timeGroup: { in: openGroups() } }, { timeGroup: null }] } : {}),
   };
+}
+
+export async function getCallWindowsEnabled(branchId: number): Promise<boolean> {
+  const b = await prisma.branch.findUnique({ where: { id: branchId }, select: { callWindowsEnabled: true } });
+  return b?.callWindowsEnabled ?? true;
+}
+
+export async function setCallWindowsEnabled(branchId: number, enabled: boolean) {
+  await prisma.branch.update({ where: { id: branchId }, data: { callWindowsEnabled: enabled } });
 }
 
 export type SetBatchActiveResult = { ok: true } | { ok: false; error: "not_found" | "archived" };
@@ -188,9 +198,10 @@ export async function setBatchActive(id: number, branchId: number, active: boole
 // the frontend flags when the queue is larger than the cap.
 export const QUEUE_LIMIT = 3000;
 
-export function listQueue(branchId: number, userId: number) {
+export async function listQueue(branchId: number, _userId: number) {
+  const windowsEnabled = await getCallWindowsEnabled(branchId);
   return prisma.contact.findMany({
-    where: visibleQueueWhere(branchId, userId),
+    where: visibleQueueWhere(branchId, windowsEnabled),
     include: contactInclude,
     orderBy: { createdAt: "asc" },
     take: QUEUE_LIMIT,
@@ -224,13 +235,14 @@ export function listMine(branchId: number, userId: number) {
 // Takes the same batch lock deleteBatch does, so a claim can't land in the
 // gap between deleteBatch's active-contact check and its actual delete.
 export async function claimContact(id: number, branchId: number, userId: number) {
+  const windowsEnabled = await getCallWindowsEnabled(branchId);
   return prisma.$transaction(async (tx) => {
     const target = await tx.contact.findFirst({ where: { id, branchId }, select: { batchId: true } });
     if (!target) return null;
     await lockBatch(tx, target.batchId);
 
     const result = await tx.contact.updateMany({
-      where: { id, ...visibleQueueWhere(branchId, userId) },
+      where: { id, ...visibleQueueWhere(branchId, windowsEnabled) },
       data: { status: ContactStatus.IN_PROGRESS, claimedById: userId, claimedAt: new Date() },
     });
     if (result.count === 0) return null;
@@ -261,6 +273,7 @@ async function lockUserClaim(tx: Prisma.TransactionClient, userId: number) {
 // Repeatedly opening/closing the card without resolving anything can no
 // longer gradually drain the whole shared queue into one manager's pile.
 export async function claimNext(branchId: number, userId: number) {
+  const windowsEnabled = await getCallWindowsEnabled(branchId);
   return prisma.$transaction(async (tx) => {
     await lockUserClaim(tx, userId);
 
@@ -282,7 +295,7 @@ export async function claimNext(branchId: number, userId: number) {
 
     for (let attempt = 0; attempt < 5; attempt++) {
       const next = await tx.contact.findFirst({
-        where: visibleQueueWhere(branchId, userId),
+        where: visibleQueueWhere(branchId, windowsEnabled),
         orderBy: { createdAt: "asc" },
       });
       if (!next) return null;
@@ -634,6 +647,7 @@ export async function getRegionSummary(branchId: number) {
   }
 
   return {
+    enabled: await getCallWindowsEnabled(branchId),
     groups: CALL_WINDOWS.map((w) => {
       const rows = [...(byGroup.get(w.group)?.values() ?? [])].sort((a, b) => b.total - a.total);
       return {
