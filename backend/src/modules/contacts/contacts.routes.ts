@@ -10,6 +10,8 @@ import {
   regionSummaryHandler,
   setBatchActiveHandler,
   setBatchBranchesHandler,
+  setBatchUsersHandler,
+  listBatchUsersHandler,
   postponeContactHandler,
   searchContactsHandler,
   setCallWindowsHandler,
@@ -77,6 +79,12 @@ contactsRouter.patch(
   requireRole(Role.ADMIN, Role.SUPERADMIN),
   asyncHandler(setBatchBranchesHandler)
 );
+contactsRouter.patch(
+  "/batches/:id/users",
+  requireRole(Role.ADMIN, Role.SUPERADMIN),
+  asyncHandler(setBatchUsersHandler)
+);
+contactsRouter.get("/batch-users", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(listBatchUsersHandler));
 contactsRouter.get(
   "/batches/:id/export",
   requireRole(Role.ADMIN, Role.SUPERADMIN),

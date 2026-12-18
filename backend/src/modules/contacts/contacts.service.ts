@@ -165,14 +165,34 @@ function availableBatch(branchId: number): Prisma.ContactBatchWhereInput {
   return { branchIds: { has: branchId } };
 }
 
+// Which of the branch's bases this user is fed from. A user named on at least
+// one active base gets only the bases assigned to them; everyone else gets the
+// bases open to all.
+async function userBatchScope(
+  db: Prisma.TransactionClient,
+  branchId: number,
+  userId: number
+): Promise<Prisma.ContactBatchWhereInput> {
+  const assigned: Prisma.ContactBatchWhereInput = {
+    ...availableBatch(branchId),
+    restrictedToUsers: true,
+    userIds: { has: userId },
+  };
+  const hasAssigned = (await db.contactBatch.count({ where: { ...assigned, isActive: true } })) > 0;
+  return hasAssigned ? assigned : { ...availableBatch(branchId), restrictedToUsers: false };
+}
+
 // One shared queue per branch: contacts of all the active batches available to
 // it are handed out (in turns, see nextInRotation). Switching batches on and off
 // changes what the whole branch calls through; contacts already claimed from
 // the previous batch stay with their managers until resolved.
-function visibleQueueWhere(branchId: number, windowsEnabled: boolean): Prisma.ContactWhereInput {
+function visibleQueueWhere(
+  batchScope: Prisma.ContactBatchWhereInput,
+  windowsEnabled: boolean
+): Prisma.ContactWhereInput {
   return {
     status: ContactStatus.NEW,
-    batch: { isActive: true, ...availableBatch(branchId) },
+    batch: { isActive: true, ...batchScope },
     // Only contacts whose region's call window is open right now (null =
     // not classified yet, treated as unrestricted) — unless the branch has
     // the automatic switching turned off.
@@ -200,6 +220,57 @@ export async function setBatchBranches(id: number, branchId: number, branchIds: 
   return { ok: true as const };
 }
 
+// Either flips a base between "everyone" and "selected users" (both start from
+// an empty list), or ticks one user on/off. `allowed` = the branches the acting
+// user can manage; only their staff can be ticked.
+export async function setBatchUsers(
+  id: number,
+  branchId: number,
+  change: { restricted: boolean } | { userId: number; selected: boolean },
+  allowed: number[]
+) {
+  return prisma.$transaction(async (tx) => {
+    await lockBatch(tx, id);
+    const batch = await tx.contactBatch.findFirst({ where: { id, branchId }, select: { userIds: true } });
+    if (!batch) return { ok: false as const, error: "not_found" as const };
+    if ("restricted" in change) {
+      await tx.contactBatch.update({ where: { id }, data: { restrictedToUsers: change.restricted, userIds: [] } });
+      return { ok: true as const };
+    }
+    const assignable = (await listAssignableUsers(allowed)).some((u) => u.id === change.userId);
+    if (!assignable) return { ok: false as const, error: "user" as const };
+    const rest = batch.userIds.filter((u) => u !== change.userId);
+    await tx.contactBatch.update({ where: { id }, data: { userIds: change.selected ? [...rest, change.userId] : rest } });
+    return { ok: true as const };
+  });
+}
+
+// Staff who can call in any of these branches (home branch or granted access).
+export async function listAssignableUsers(branchIds: number[]) {
+  const users = await prisma.user.findMany({
+    where: {
+      active: true,
+      role: { in: [Role.MANAGER, Role.ADMIN, Role.SUPERADMIN] },
+      OR: [
+        { role: Role.SUPERADMIN },
+        { branchId: { in: branchIds } },
+        { branchAccess: { some: { branchId: { in: branchIds } } } },
+      ],
+    },
+    select: { id: true, fullName: true, role: true, branchId: true, branchAccess: { select: { branchId: true } } },
+    orderBy: { fullName: "asc" },
+  });
+  return users.map((u) => ({
+    id: u.id,
+    fullName: u.fullName,
+    // null = any branch (SUPERADMIN).
+    branchIds:
+      u.role === Role.SUPERADMIN
+        ? null
+        : [...(u.branchId === null ? [] : [u.branchId]), ...u.branchAccess.map((a) => a.branchId)],
+  }));
+}
+
 export type SetBatchActiveResult = { ok: true } | { ok: false; error: "not_found" | "archived" };
 
 // Several bases can be active at once — each is switched on/off on its own.
@@ -216,10 +287,10 @@ export async function setBatchActive(id: number, branchId: number, active: boole
 // the frontend flags when the queue is larger than the cap.
 export const QUEUE_LIMIT = 3000;
 
-export async function listQueue(branchId: number, _userId: number) {
+export async function listQueue(branchId: number, userId: number) {
   const windowsEnabled = await getCallWindowsEnabled(branchId);
   return prisma.contact.findMany({
-    where: visibleQueueWhere(branchId, windowsEnabled),
+    where: visibleQueueWhere(await userBatchScope(prisma, branchId, userId), windowsEnabled),
     include: contactInclude,
     orderBy: { createdAt: "asc" },
     take: QUEUE_LIMIT,
@@ -284,7 +355,7 @@ export async function claimContact(id: number, branchId: number, userId: number,
     await lockBatch(tx, target.batchId);
 
     const result = await tx.contact.updateMany({
-      where: { id, ...visibleQueueWhere(branchId, windowsEnabled) },
+      where: { id, ...visibleQueueWhere(await userBatchScope(tx, branchId, userId), windowsEnabled) },
       data: { status: ContactStatus.IN_PROGRESS, branchId, claimedById: userId, claimedClient: client, claimedAt: new Date() },
     });
     if (result.count === 0) return null;
@@ -366,8 +437,9 @@ export async function claimNext(branchId: number, userId: number, client: string
       return current;
     }
 
+    const scope = await userBatchScope(tx, branchId, userId);
     for (let attempt = 0; attempt < 5; attempt++) {
-      const next = await nextInRotation(tx, visibleQueueWhere(branchId, windowsEnabled));
+      const next = await nextInRotation(tx, visibleQueueWhere(scope, windowsEnabled));
       if (!next) return null;
       await lockBatch(tx, next.batchId);
 

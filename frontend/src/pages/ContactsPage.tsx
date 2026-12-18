@@ -128,6 +128,24 @@ function BatchesSection({ batches, branches, loading, error, onDeleted }: {
     }
   }
 
+  const [staff, setStaff] = useState<{ id: number; fullName: string; branchIds: number[] | null }[]>([]);
+  useEffect(() => {
+    api
+      .get<{ users: { id: number; fullName: string; branchIds: number[] | null }[] }>("/contacts/batch-users")
+      .then((res) => setStaff(res.users))
+      .catch((err) => setActivateError(err instanceof ApiError ? err.message : "Не удалось загрузить пользователей"));
+  }, []);
+
+  async function handleUsers(id: number, change: { restricted: boolean } | { userId: number; selected: boolean }) {
+    setActivateError(null);
+    try {
+      await api.patch(`/contacts/batches/${id}/users`, change);
+      onDeleted();
+    } catch (err) {
+      setActivateError(err instanceof ApiError ? err.message : "Не удалось сохранить пользователей");
+    }
+  }
+
   const [confirmingId, setConfirmingId] = useState<number | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -215,6 +233,30 @@ function BatchesSection({ batches, branches, loading, error, onDeleted }: {
                             {br.name}
                           </label>
                         ))}
+                      </span>
+                    )}
+                    <span className="batch-branches">
+                      <span className="muted">Прозванивают: </span>
+                      {b.restrictedToUsers ? "только выбранные " : "все пользователи "}
+                      <button type="button" className="secondary" onClick={() => handleUsers(b.id, { restricted: !b.restrictedToUsers })}>
+                        {b.restrictedToUsers ? "Открыть всем" : "Убрать у всех и выбрать"}
+                      </button>
+                    </span>
+                    {b.restrictedToUsers && (
+                      <span className="batch-branches">
+                        {staff
+                          .filter((u) => u.branchIds === null || u.branchIds.some((id) => b.branchIds.includes(id)))
+                          .map((u) => (
+                            <label key={u.id}>
+                              <input
+                                type="checkbox"
+                                checked={b.userIds.includes(u.id)}
+                                onChange={(e) => handleUsers(b.id, { userId: u.id, selected: e.target.checked })}
+                              />
+                              {u.fullName}
+                            </label>
+                          ))}
+                        {b.userIds.length === 0 && <span className="error-text">Никто не выбран — база никому не выдаётся.</span>}
                       </span>
                     )}
                     {confirmingId === b.id && deleteError && <p className="error-text">{deleteError}</p>}

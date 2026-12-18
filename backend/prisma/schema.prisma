@@ -490,6 +490,9 @@ model ContactBatch {
   isActive     Boolean  @default(false)
   // Branches whose managers call this base (the uploading branch by default).
   branchIds    Int[]    @default([])
+  // false = every user of those branches calls this base; true = only userIds.
+  restrictedToUsers Boolean @default(false)
+  userIds      Int[]    @default([])
   // Set when the base was "deleted" but already had worked contacts: the
   // queued ones are removed and the batch is kept for history/statistics.
   archivedAt   DateTime?

@@ -12,6 +12,8 @@ import {
   getRegionSummary,
   setBatchActive,
   setBatchBranches,
+  setBatchUsers,
+  listAssignableUsers,
   postponeContact,
   searchOwnContacts,
   setCallWindowsEnabled,
@@ -393,6 +395,31 @@ export async function setBatchBranchesHandler(req: Request, res: Response) {
       : res.status(400).json({ error: "База должна быть доступна хотя бы одному филиалу" });
   }
   res.json({ ok: true });
+}
+
+const batchUsersSchema = z.union([
+  z.object({ restricted: z.boolean() }).strict(),
+  z.object({ userId: z.number().int(), selected: z.boolean() }).strict(),
+]);
+
+export async function setBatchUsersHandler(req: Request, res: Response) {
+  const parsed = batchUsersSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
+  const allowed = (await listAccessibleBranches(req.user!)).map((b) => b.id);
+  const result = await setBatchUsers(Number(req.params.id), branchId, parsed.data, allowed);
+  if (!result.ok) {
+    return result.error === "not_found"
+      ? res.status(404).json({ error: "База не найдена" })
+      : res.status(400).json({ error: "Пользователь недоступен" });
+  }
+  res.json({ ok: true });
+}
+
+export async function listBatchUsersHandler(req: Request, res: Response) {
+  const allowed = (await listAccessibleBranches(req.user!)).map((b) => b.id);
+  res.json({ users: await listAssignableUsers(allowed) });
 }
 
 export async function postponeContactHandler(req: Request, res: Response) {
