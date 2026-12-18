@@ -527,6 +527,8 @@ model Contact {
   // (see utils/callWindows.ts). timeGroup null = not computed yet (backfilled).
   region    String?
   timeGroup String?
+  // REGION_RULE_VERSION that produced region/timeGroup.
+  regionRule Int @default(0)
 
   status ContactStatus @default(NEW)
 

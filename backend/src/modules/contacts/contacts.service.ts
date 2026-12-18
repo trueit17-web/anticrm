@@ -4,7 +4,16 @@ import { createAppeal } from "../appeals/appeals.service";
 import { getDefaultOptionValue } from "../select-options/select-options.service";
 import { ParsedContact } from "../../utils/parseContactsFile";
 import { normalizeJsDateString } from "../../utils/normalizeDate";
-import { CALL_WINDOWS, isGroupOpen, openGroups, resolveRegion, timeGroupForRegion, TimeGroup } from "../../utils/callWindows";
+import {
+  CALL_WINDOWS,
+  isGroupOpen,
+  openGroups,
+  REGION_RULE_VERSION,
+  resolveRegion,
+  timeGroupForRegion,
+  TimeGroup,
+} from "../../utils/callWindows";
+import { isExcludedRegion } from "../../utils/addressRegion";
 import ExcelJS from "exceljs";
 import { normalizePhone } from "../../utils/normalizePhone";
 
@@ -27,6 +36,7 @@ export interface CreateBatchResult {
   added: number; // contacts actually inserted
   duplicatesInFile: number; // dropped: the same normalized number appeared earlier in this file
   alreadyInBranch: number; // dropped: that normalized number is already a contact in this branch
+  excludedRegion: number; // dropped: Крым, ДНР/Донецк, Харьков
 }
 
 export async function createBatch(
@@ -65,12 +75,21 @@ export async function createBatch(
       })
     : [];
   const existingSet = new Set(existing.map((e) => e.phone));
-  const toInsert = deduped.filter((r) => !existingSet.has(r.phone));
-  const alreadyInBranch = deduped.length - toInsert.length;
+  const fresh = deduped.filter((r) => !existingSet.has(r.phone));
+  const alreadyInBranch = deduped.length - fresh.length;
+  // Parsing addresses takes a while on a large base — yield between chunks so
+  // the server keeps answering everyone else.
+  const toInsert: ((typeof fresh)[number] & ReturnType<typeof resolveRegion>)[] = [];
+  for (const [i, r] of fresh.entries()) {
+    if (i % 200 === 199) await new Promise((resolve) => setImmediate(resolve));
+    const resolved = resolveRegion(r.extraInfo);
+    if (!isExcludedRegion(resolved.region)) toInsert.push({ ...r, ...resolved });
+  }
+  const excludedRegion = fresh.length - toInsert.length;
   const added = toInsert.length;
 
   if (added === 0) {
-    return { batch: null, parsed, added: 0, duplicatesInFile, alreadyInBranch };
+    return { batch: null, parsed, added: 0, duplicatesInFile, alreadyInBranch, excludedRegion };
   }
 
   // The first base in a branch goes straight into work; later ones wait
@@ -80,22 +99,20 @@ export async function createBatch(
     data: { branchId, branchIds: [branchId], uploadedById, fileName, totalCount: added, isActive: !hasActive },
   });
   await prisma.contact.createMany({
-    data: toInsert.map((r) => {
-      const { region, group } = resolveRegion(r.extraInfo);
-      return {
-        branchId,
-        batchId: batch.id,
-        phone: r.phone,
-        fullName: r.fullName ?? null,
-        extraInfo: r.extraInfo ?? null,
-        region,
-        timeGroup: group,
-      };
-    }),
+    data: toInsert.map((r) => ({
+      branchId,
+      batchId: batch.id,
+      phone: r.phone,
+      fullName: r.fullName ?? null,
+      extraInfo: r.extraInfo ?? null,
+      region: r.region,
+      timeGroup: r.group,
+      regionRule: REGION_RULE_VERSION,
+    })),
   });
 
   const withUploader = await prisma.contactBatch.findUnique({ where: { id: batch.id }, include: batchInclude });
-  return { batch: withUploader, parsed, added, duplicatesInFile, alreadyInBranch };
+  return { batch: withUploader, parsed, added, duplicatesInFile, alreadyInBranch, excludedRegion };
 }
 
 export async function listBatches(branchId: number) {
@@ -850,31 +867,47 @@ export async function getRegionSummary(branchId: number) {
   };
 }
 
-// Fills region/timeGroup for contacts that have none yet, and re-checks the
-// ones that fell into "OTHER" (so newly recognised region spellings are picked
-// up). Runs at server start; walks by id and only writes rows that change.
+// Classifies contacts that have no region yet or were classified by older
+// rules, then drops the excluded regions. Runs at server start; walks by id.
 export async function backfillContactTimeGroups() {
   let lastId = 0;
   for (;;) {
     const rows = await prisma.contact.findMany({
-      where: { id: { gt: lastId }, OR: [{ timeGroup: null }, { timeGroup: "OTHER" }] },
-      select: { id: true, extraInfo: true, region: true, timeGroup: true },
+      where: { id: { gt: lastId }, regionRule: { lt: REGION_RULE_VERSION } },
+      select: { id: true, extraInfo: true },
       orderBy: { id: "asc" },
       take: 500,
     });
-    if (rows.length === 0) return;
+    if (rows.length === 0) break;
     lastId = rows[rows.length - 1].id;
-    const updates = rows
-      .map((r) => ({ r, next: resolveRegion(r.extraInfo) }))
-      .filter(({ r, next }) => r.timeGroup !== next.group || r.region !== next.region);
-    if (updates.length > 0) {
-      await prisma.$transaction(
-        updates.map(({ r, next }) =>
-          prisma.contact.update({ where: { id: r.id }, data: { region: next.region, timeGroup: next.group } })
-        )
-      );
-    }
+    await prisma.$transaction(
+      rows.map((r) => {
+        const { region, group } = resolveRegion(r.extraInfo);
+        return prisma.contact.update({
+          where: { id: r.id },
+          data: { region, timeGroup: group, regionRule: REGION_RULE_VERSION },
+        });
+      })
+    );
   }
+  await removeExcludedContacts();
+}
+
+// Only contacts still waiting in a queue are deleted — ones already called
+// stay, so the statistics and history don't change.
+export async function removeExcludedContacts() {
+  const regions = await prisma.contact.groupBy({ by: ["region"], where: { status: ContactStatus.NEW } });
+  const excluded = regions.map((r) => r.region).filter((r): r is string => isExcludedRegion(r));
+  if (excluded.length === 0) return;
+  const where: Prisma.ContactWhereInput = { status: ContactStatus.NEW, region: { in: excluded } };
+  await prisma.$transaction(async (tx) => {
+    const perBatch = await tx.contact.groupBy({ by: ["batchId"], where, _count: { _all: true } });
+    const { count } = await tx.contact.deleteMany({ where });
+    for (const b of perBatch) {
+      await tx.contactBatch.update({ where: { id: b.batchId }, data: { totalCount: { decrement: b._count._all } } });
+    }
+    console.log(`Removed ${count} queued contacts from excluded regions`);
+  });
 }
 
 // ---------------------------------------------------------------------------

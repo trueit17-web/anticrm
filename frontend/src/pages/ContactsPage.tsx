@@ -43,13 +43,14 @@ function UploadSection({ onUploaded }: { onUploaded: () => void }) {
       formData.append("file", file);
       const res = await api.upload<{
         batch: ContactBatch | null;
-        summary: { parsed: number; added: number; duplicatesInFile: number; alreadyInBranch: number };
+        summary: { parsed: number; added: number; duplicatesInFile: number; alreadyInBranch: number; excludedRegion: number };
       }>("/contacts/upload", formData);
       const s = res.summary;
       let msg = `Добавлено ${s.added} из ${s.parsed} номеров.`;
       const skipped: string[] = [];
       if (s.duplicatesInFile > 0) skipped.push(`дубликатов в файле — ${s.duplicatesInFile}`);
       if (s.alreadyInBranch > 0) skipped.push(`уже в базе — ${s.alreadyInBranch}`);
+      if (s.excludedRegion > 0) skipped.push(`Крым, Донецк, Харьков — ${s.excludedRegion}`);
       if (skipped.length > 0) msg += ` Пропущено: ${skipped.join(", ")}.`;
       setResult(msg);
       setFile(null);

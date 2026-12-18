@@ -1,5 +1,7 @@
 // Normalizes the client address shown in the call card. Rules:
-// docs/address-normalization.md. An uploaded cell usually holds several
+// docs/address-normalization.md.
+// The same file lives in frontend/src/lib and backend/src/utils (separate Docker
+// build contexts) — edit both, together with knownCities and russianCities. An uploaded cell usually holds several
 // ";"-separated spellings of the address (and sometimes other addresses), so
 // the cell is split, every variant parsed, and the most repeated one wins.
 // (\b doesn't work with Cyrillic, hence the explicit space/comma handling.)
@@ -25,6 +27,8 @@ export interface NormalizedAddress {
   main: string;
   // Other, different addresses found in the same cell.
   others: string[];
+  // The town or village of the main address, lower case ("" if none).
+  city: string;
   // No confident result: no house/street found, or no town at all.
   unclear: boolean;
 }
@@ -58,6 +62,9 @@ const SETTLEMENT_TYPES: Record<string, string> = {
 // the regions being called. Cities written as "г. X" anywhere in the same cell
 // are recognised too.
 const MAJOR_CITIES = [
+  // Towns of ДНР and Харьковская область — recognised so they can be excluded.
+  "донецк", "макеевка", "горловка", "мариуполь", "енакиево", "краматорск", "славянск", "дружковка", "торез", "харцызск", "дебальцево", "ясиноватая", "докучаевск", "амвросиевка", "новоазовск", "волноваха",
+  "харьков", "изюм", "купянск", "балаклея", "чугуев", "лозовая", "богодухов", "мерефа", "люботин", "змиев",
   "москва", "санкт-петербург", "новосибирск", "екатеринбург", "казань", "нижний новгород", "челябинск",
   "самара", "омск", "ростов-на-дону", "уфа", "красноярск", "воронеж", "пермь", "волгоград", "краснодар",
   "саратов", "тюмень", "тольятти", "ижевск", "барнаул", "ульяновск", "иркутск", "хабаровск", "ярославль",
@@ -513,7 +520,7 @@ export function normalizeAddress(cell: string, district?: string | null): Normal
   const usable = withStreet.length
     ? withStreet
     : parsed.filter((x) => x.p.settlement && x.p.settlementType !== "г.");
-  if (usable.length === 0) return { main: variants[0] ?? cell, others: [], unclear: true };
+  if (usable.length === 0) return { main: variants[0] ?? cell, others: [], city: "", unclear: true };
 
   // Group equal addresses, fullest first, so partial spellings join them.
   const groups: { p: Parsed; key: string[]; votes: number; order: number }[] = [];
@@ -550,5 +557,5 @@ export function normalizeAddress(cell: string, district?: string | null): Normal
   }
 
   const [best, ...rest] = groups;
-  return { main: format(best.p), others: rest.map((g) => format(g.p)), unclear: !best.p.settlement };
+  return { main: format(best.p), others: rest.map((g) => format(g.p)), city: best.p.settlement, unclear: !best.p.settlement };
 }

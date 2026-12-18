@@ -1,3 +1,4 @@
+import { regionFromAddress, regionsNamedIn } from "./addressRegion";
 import { expandAbbreviations } from "./expandAbbreviations";
 // "Прозвон": contacts are called in a rolling east → west schedule, by the
 // operators' clock (Europe/Kyiv, same zone the ТФ shifts use). A contact's
@@ -29,13 +30,13 @@ export const CALL_WINDOWS: CallWindow[] = [
   },
   {
     group: "URAL",
-    label: "Урал и Поволжье (Челябинск, Тюмень, Свердловск, Башкортостан, Пермь, Оренбург, Курган, Ульяновск, Удмуртия, Самара, Саратов, Астрахань)",
+    label: "Урал и Поволжье (Челябинск, Тюмень, Свердловск, Башкортостан, Пермь, Оренбург, Курган, Ульяновск, Удмуртия, Самара, Саратов, Астрахань, ХМАО, ЯНАО)",
     window: { startMin: H(8), endMin: H(13) },
     windowText: "08:00–13:00",
   },
   {
     group: "EUROPE",
-    label: "Центр и Европа (Ярославская … Московская, Питер)",
+    label: "Центр и Европа (Ярославская … Московская, Питер, Мурманск, Архангельск, Коми, Карелия, Калининград, Смоленск, Курск)",
     window: { startMin: H(13), endMin: H(24) },
     windowText: "после 13:00",
   },
@@ -56,6 +57,9 @@ const GROUP_REGIONS: Record<Exclude<TimeGroup, "OTHER">, [string, string][]> = {
     ["перм", "Пермский край"], ["оренбург", "Оренбургская область"], ["курган", "Курганская область"],
     ["ульяновск", "Ульяновская область"], ["удмурт", "Удмуртия"], ["самар", "Самарская область"],
     ["астрахан", "Астраханская область"], ["саратов", "Саратовская область"],
+    ["ханты", "Ханты-Мансийский автономный округ — Югра"], ["хмао", "Ханты-Мансийский автономный округ — Югра"],
+    ["югра", "Ханты-Мансийский автономный округ — Югра"], ["ямало", "Ямало-Ненецкий автономный округ"],
+    ["янао", "Ямало-Ненецкий автономный округ"],
   ],
   EUROPE: [
     ["ярослав", "Ярославская область"], ["чуваш", "Чувашия"], ["тульск", "Тульская область"],
@@ -70,12 +74,16 @@ const GROUP_REGIONS: Record<Exclude<TimeGroup, "OTHER">, [string, string][]> = {
     ["белгород", "Белгородская область"], ["санкт-петербург", "Санкт-Петербург"], ["петербург", "Санкт-Петербург"],
     ["питер", "Санкт-Петербург"], ["ленинградск", "Ленинградская область"], ["москов", "Московская область"],
     ["москва", "Москва"],
+    ["мурманск", "Мурманская область"], ["республика коми", "Республика Коми"], ["респ. коми", "Республика Коми"],
+    ["архангельск", "Архангельская область"], ["калининград", "Калининградская область"], ["карели", "Республика Карелия"],
+    ["смоленск", "Смоленская область"], ["курск", "Курская область"],
   ],
 };
 
 function matchRegion(text: string | null | undefined): { group: TimeGroup; name: string } | null {
-  const r = expandAbbreviations(text ?? "").trim().toLowerCase();
+  let r = expandAbbreviations(text ?? "").trim().toLowerCase();
   if (!r) return null;
+  if (r === "коми") r = "республика коми";
   for (const group of ["SIBERIA", "URAL", "EUROPE"] as const) {
     const hit = GROUP_REGIONS[group].find(([stem]) => r.includes(stem));
     if (hit) return { group, name: hit[1] };
@@ -138,13 +146,39 @@ function extractLabeled(extraInfo: string | null | undefined, labels: string[]):
   return null;
 }
 
-// Region comes from the "Регион" column; when the file has none (or its value
-// isn't a known region), it's worked out from the "Адрес" instead.
+// An uploaded address cell is a ";"-separated list of spellings, which the
+// flattened extraInfo continues with unlabelled parts.
+function extractAddress(extraInfo: string | null | undefined): string | null {
+  if (!extraInfo) return null;
+  const variants: string[] = [];
+  let inside = false;
+  for (const part of extraInfo.split(";")) {
+    const sep = part.indexOf(":");
+    if (sep === -1) {
+      if (inside) variants.push(part.trim());
+      continue;
+    }
+    inside = variants.length === 0 && ADDRESS_LABELS.includes(part.slice(0, sep).trim().toLowerCase());
+    if (inside) variants.push(part.slice(sep + 1).trim());
+  }
+  return variants.filter(Boolean).join("; ") || null;
+}
+
+// Bump when the rules change: contacts classified by an older version are
+// re-checked at server start.
+export const REGION_RULE_VERSION = 1;
+
+// The "Регион" column wins when it names one region. Otherwise (no column,
+// "Несколько регионов", "Регион не распознан") the region is that of the
+// address the parser picks as the main one.
 export function resolveRegion(extraInfo: string | null | undefined): { region: string | null; group: TimeGroup } {
   const column = extractLabeled(extraInfo, REGION_LABELS);
-  const fromColumn = matchRegion(column);
-  if (fromColumn) return { region: expandAbbreviations(column!), group: fromColumn.group };
-  const fromAddress = matchRegion(extractLabeled(extraInfo, ADDRESS_LABELS));
-  if (fromAddress) return { region: fromAddress.name, group: fromAddress.group };
-  return { region: column, group: "OTHER" };
+  const useless = !column || /несколько|не распознан|отсутствует/i.test(column);
+  if (!useless && (matchRegion(column) || regionsNamedIn(column).length === 1)) {
+    const region = expandAbbreviations(column);
+    return { region, group: timeGroupForRegion(region) };
+  }
+  const district = extractLabeled(extraInfo, ["район"]);
+  const region = regionFromAddress(extractAddress(extraInfo), district) ?? (useless ? null : column);
+  return { region, group: timeGroupForRegion(region) };
 }
