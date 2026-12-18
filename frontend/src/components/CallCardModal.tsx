@@ -17,6 +17,9 @@ import { IconPhone, IconX } from "./icons";
 // the card). Clicking the overlay instead just minimizes it to a small tab
 // on the right edge — the manager's place in the queue isn't lost by an
 // accidental click elsewhere.
+// The telephony app expects the number without the leading "+".
+const telHref = (phone: string) => `tel:${phone.replace(/^\+/, "")}`;
+
 export function CallCardModal({ onClose, resumeContactId }: { onClose: () => void; resumeContactId?: number }) {
   const [contact, setContact] = useState<Contact | null>(null);
   const [loading, setLoading] = useState(true);
@@ -286,7 +289,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
               <span className="call-card-phone-value">{contact.phone}</span>
               <a
                 className="call-icon"
-                href={`tel:${contact.phone}`}
+                href={telHref(contact.phone)}
                 title="Позвонить"
                 aria-label="Позвонить"
                 onClick={() => setCalledPhone(contact.phone)}
@@ -297,7 +300,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
             {extraPhones.length > 0 && (
               <div className="call-card-extra-phones">
                 {extraPhones.map((p) => (
-                  <a key={p} href={`tel:${p}`} onClick={() => setCalledPhone(p)}>
+                  <a key={p} href={telHref(p)} onClick={() => setCalledPhone(p)}>
                     {p}
                   </a>
                 ))}
