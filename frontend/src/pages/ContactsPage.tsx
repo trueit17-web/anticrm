@@ -64,17 +64,6 @@ function UploadSection({ onUploaded }: { onUploaded: () => void }) {
   return (
     <section className="admin-field-card fit-content">
       <h2>Загрузить базу</h2>
-      <p className="muted">
-        CSV, Excel (.xlsx) или текстовый файл (.txt). В CSV/Excel первая колонка — телефон, вторая
-        — имя (необязательно), заголовки «Телефон»/«Имя» распознаются автоматически. В TXT —
-        построчно «Метка: значение»: «Имя:», «Дата рождения:», «Основной номер:», «Номер
-        телефона:» (доп. номера), остальные строки идут в доп. инфу; контакты разделяются строкой
-        «-----». Номера приводятся к единому виду (+7…); повторы внутри файла и номера, уже
-        имеющиеся в базе филиала, повторно не добавляются. База общая для всех менеджеров
-        филиала; первая загруженная становится активной, остальные включаются кнопкой
-        «Активировать» в списке баз (активных может быть несколько). Регион берётся из колонки
-        «Регион», а если её нет — определяется по адресу.
-      </p>
       <form className="inline-form" onSubmit={handleUpload}>
         <input type="file" accept=".csv,.xlsx,.txt" onChange={handleFileChange} />
         <button type="submit" disabled={!file || uploading}>
@@ -156,7 +145,7 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
   const archivedBatches = batches.filter((b) => b.archivedAt);
 
   return (
-    <section className="admin-field-card fit-content">
+    <section className="admin-field-card contacts-bases">
       <h2>Загруженные базы{activeBatches.length > 0 ? ` (${activeBatches.length})` : ""}</h2>
       <p className="muted">В очередь на прозвон попадают контакты активных баз (можно включить несколько); при включённом автопереключении по региону — только пока у региона контакта открыто окно обзвона.</p>
       {activateError && <p className="error-text">{activateError}</p>}
@@ -166,7 +155,7 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
       {!loading && !error && activeBatches.length === 0 && <p className="muted">Баз пока нет.</p>}
       {!loading && !error && activeBatches.length > 0 && (
         <div className="batches-scroll">
-          <ul className="admin-option-list">
+          <ul className="admin-option-list batch-list">
             {activeBatches.map((b) => {
               const c = b.counts;
               const reached = c.REACHED ?? 0;
@@ -177,15 +166,32 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
               const remaining = c.NEW ?? 0;
               const worked = Object.entries(c).reduce((sum, [status, n]) => (status === "NEW" ? sum : sum + (n ?? 0)), 0);
               return (
-                <li key={b.id}>
-                  <span>
-                    {b.isActive && <strong className="batch-active-badge">● Активная </strong>}
-                    {b.fileName} — {b.totalCount} шт., {formatDateTime(b.createdAt)},{" "}
-                    <EmployeeNameButton id={b.uploadedBy.id} fullName={b.uploadedBy.fullName} />
-                    <br />
+                <li key={b.id} className={b.isActive ? "batch-active" : undefined}>
+                  <span className="batch-info">
+                    <span className="batch-title">
+                      <strong>{b.fileName}</strong>
+                      {b.isActive && <span className="batch-active-badge">● Активная</span>}
+                    </span>
                     <span className="muted">
-                      в очереди: {remaining}, в работе: {inProgress}, передал: {reached}, недозвон:{" "}
-                      {notReached}, отказ: {declined}, перезвонить: {callback}
+                      {b.totalCount} шт. · {formatDateTime(b.createdAt)} ·{" "}
+                      <EmployeeNameButton id={b.uploadedBy.id} fullName={b.uploadedBy.fullName} />
+                    </span>
+                    <span className="batch-stats">
+                      {(
+                        [
+                          ["В очереди", remaining],
+                          ["В работе", inProgress],
+                          ["Передал", reached],
+                          ["Недозвон", notReached],
+                          ["Отказ", declined],
+                          ["Перезвонить", callback],
+                        ] as const
+                      ).map(([label, value]) => (
+                        <span key={label} className="batch-stat">
+                          <span className="muted">{label}</span>
+                          <strong>{value}</strong>
+                        </span>
+                      ))}
                     </span>
                     {confirmingId === b.id && deleteError && <p className="error-text">{deleteError}</p>}
                   </span>
@@ -239,7 +245,7 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
             {showArchive ? "Скрыть архив" : `Архив (${archivedBatches.length})`}
           </button>
           {showArchive && (
-            <ul className="admin-option-list">
+            <ul className="admin-option-list batch-list">
               {archivedBatches.map((b) => (
                 <li key={b.id}>
                   <span>
@@ -603,14 +609,9 @@ function SocialFundOfficesSection({ count, loading, error, onChanged }: {
 
   return (
     <section className="admin-field-card fit-content">
-      <h2>Города — адреса СФР</h2>
-      <p className="muted">
-        Используется в карточке звонка: по городу из поля «Адрес» клиента подставляется адрес
-        местного соц. фонда.
-      </p>
+      <h2>Города — адреса СФР{!loading && !error ? ` (${count ?? 0})` : ""}</h2>
       {loading && <p className="muted">Загрузка...</p>}
       {error && <p className="error-text">{error}</p>}
-      {!loading && !error && <p className="muted">Всего в справочнике: {count ?? 0}.</p>}
       <div className="inline-form">
         <button type="button" onClick={() => setEditing(true)}>
           Редактировать таблицу
@@ -922,20 +923,22 @@ export function ContactsPage() {
           )}
 
           {isAdmin ? (
-            <div className="contacts-main">
-              <div className="contacts-col-bases">
-                <BatchesSection
-                  batches={batches}
-                  loading={batchesLoading}
-                  error={batchesError}
-                  onDeleted={handleClaimedOrChanged}
-                />
-                <RegionSummarySection reloadKey={batches} onToggled={handleClaimedOrChanged} />
+            <>
+              <BatchesSection
+                batches={batches}
+                loading={batchesLoading}
+                error={batchesError}
+                onDeleted={handleClaimedOrChanged}
+              />
+              <div className="contacts-main">
+                <div className="contacts-col-bases">
+                  <RegionSummarySection reloadKey={batches} onToggled={handleClaimedOrChanged} />
+                </div>
+                <div className="contacts-col-queue">
+                  <QueueSection queue={queue} loading={queueLoading} error={queueError} onClaimed={handleClaimedOrChanged} />
+                </div>
               </div>
-              <div className="contacts-col-queue">
-                <QueueSection queue={queue} loading={queueLoading} error={queueError} onClaimed={handleClaimedOrChanged} />
-              </div>
-            </div>
+            </>
           ) : (
             <QueueSection queue={queue} loading={queueLoading} error={queueError} onClaimed={handleClaimedOrChanged} />
           )}

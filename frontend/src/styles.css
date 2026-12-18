@@ -1721,9 +1721,53 @@ body.col-resizing .col-resizer {
 
 /* Many uploaded bases — keep the list from pushing the queue off-screen. */
 .batches-scroll {
-  max-height: 320px;
+  max-height: 560px;
   overflow-y: auto;
   padding-right: 4px;
+}
+
+.admin-field-card.contacts-bases {
+  width: auto;
+  max-width: none;
+}
+
+.admin-option-list.batch-list li {
+  gap: 16px;
+  padding: 14px 16px;
+  flex-wrap: wrap;
+}
+
+.batch-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.batch-title {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  font-size: 1.05em;
+  overflow-wrap: anywhere;
+}
+
+.batch-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.batch-stat {
+  display: flex;
+  flex-direction: column;
+  min-width: 92px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.9em;
 }
 
 .queue-head {
