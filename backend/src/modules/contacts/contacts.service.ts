@@ -59,7 +59,10 @@ export async function createBatch(
   //    legacy un-normalized rows won't collide, which is acceptable.)
   const phones = deduped.map((r) => r.phone);
   const existing = phones.length
-    ? await prisma.contact.findMany({ where: { branchId, phone: { in: phones } }, select: { phone: true } })
+    ? await prisma.contact.findMany({
+        where: { phone: { in: phones }, OR: [{ branchId }, { batch: { branchIds: { has: branchId } } }] },
+        select: { phone: true },
+      })
     : [];
   const existingSet = new Set(existing.map((e) => e.phone));
   const toInsert = deduped.filter((r) => !existingSet.has(r.phone));
@@ -74,7 +77,7 @@ export async function createBatch(
   // until an admin activates them (activateBatch).
   const hasActive = (await prisma.contactBatch.count({ where: { branchId, isActive: true } })) > 0;
   const batch = await prisma.contactBatch.create({
-    data: { branchId, uploadedById, fileName, totalCount: added, isActive: !hasActive },
+    data: { branchId, branchIds: [branchId], uploadedById, fileName, totalCount: added, isActive: !hasActive },
   });
   await prisma.contact.createMany({
     data: toInsert.map((r) => {
@@ -104,7 +107,7 @@ export async function listBatches(branchId: number) {
 
   const grouped = await prisma.contact.groupBy({
     by: ["batchId", "status"],
-    where: { branchId },
+    where: { batch: { branchId } },
     _count: { _all: true },
   });
 
@@ -157,15 +160,19 @@ export async function deleteBatch(id: number, branchId: number): Promise<DeleteB
   });
 }
 
-// One shared queue per branch: contacts of all the branch's active batches are
-// handed out (in turns, see nextInRotation). Switching batches on and off
+// Bases a branch calls through: its own and those shared with it.
+function availableBatch(branchId: number): Prisma.ContactBatchWhereInput {
+  return { branchIds: { has: branchId } };
+}
+
+// One shared queue per branch: contacts of all the active batches available to
+// it are handed out (in turns, see nextInRotation). Switching batches on and off
 // changes what the whole branch calls through; contacts already claimed from
 // the previous batch stay with their managers until resolved.
 function visibleQueueWhere(branchId: number, windowsEnabled: boolean): Prisma.ContactWhereInput {
   return {
-    branchId,
     status: ContactStatus.NEW,
-    batch: { isActive: true },
+    batch: { isActive: true, ...availableBatch(branchId) },
     // Only contacts whose region's call window is open right now (null =
     // not classified yet, treated as unrestricted) — unless the branch has
     // the automatic switching turned off.
@@ -180,6 +187,17 @@ export async function getCallWindowsEnabled(branchId: number): Promise<boolean> 
 
 export async function setCallWindowsEnabled(branchId: number, enabled: boolean) {
   await prisma.branch.update({ where: { id: branchId }, data: { callWindowsEnabled: enabled } });
+}
+
+// Which branches may call a base. `allowed` = the branches the acting user can
+// manage; access given to any other branch is left as it was.
+export async function setBatchBranches(id: number, branchId: number, branchIds: number[], allowed: number[]) {
+  const batch = await prisma.contactBatch.findFirst({ where: { id, branchId }, select: { branchIds: true } });
+  if (!batch) return { ok: false as const, error: "not_found" as const };
+  const next = [...new Set([...batch.branchIds.filter((b) => !allowed.includes(b)), ...branchIds.filter((b) => allowed.includes(b))])];
+  if (next.length === 0) return { ok: false as const, error: "empty" as const };
+  await prisma.contactBatch.update({ where: { id }, data: { branchIds: next } });
+  return { ok: true as const };
 }
 
 export type SetBatchActiveResult = { ok: true } | { ok: false; error: "not_found" | "archived" };
@@ -234,16 +252,16 @@ export function listMine(branchId: number, userId: number) {
 // bypassing the filter that keeps it out of their /contacts/queue view.
 // Takes the same batch lock deleteBatch does, so a claim can't land in the
 // gap between deleteBatch's active-contact check and its actual delete.
-export async function claimContact(id: number, branchId: number, userId: number) {
+export async function claimContact(id: number, branchId: number, userId: number, client: string | null) {
   const windowsEnabled = await getCallWindowsEnabled(branchId);
   return prisma.$transaction(async (tx) => {
-    const target = await tx.contact.findFirst({ where: { id, branchId }, select: { batchId: true } });
+    const target = await tx.contact.findFirst({ where: { id, batch: availableBatch(branchId) }, select: { batchId: true } });
     if (!target) return null;
     await lockBatch(tx, target.batchId);
 
     const result = await tx.contact.updateMany({
       where: { id, ...visibleQueueWhere(branchId, windowsEnabled) },
-      data: { status: ContactStatus.IN_PROGRESS, claimedById: userId, claimedAt: new Date() },
+      data: { status: ContactStatus.IN_PROGRESS, branchId, claimedById: userId, claimedClient: client, claimedAt: new Date() },
     });
     if (result.count === 0) return null;
     return tx.contact.findUnique({ where: { id }, include: contactInclude });
@@ -290,7 +308,11 @@ async function nextInRotation(tx: Prisma.TransactionClient, where: Prisma.Contac
 // that's returned as-is instead of claiming another one on top of it.
 // Repeatedly opening/closing the card without resolving anything can no
 // longer gradually drain the whole shared queue into one manager's pile.
-export async function claimNext(branchId: number, userId: number) {
+// A contact left unfinished in a browser that hasn't come back for this long is
+// picked up by the user's other browser, so it can't get stuck.
+const ABANDONED_CLAIM_MS = 12 * 60 * 60 * 1000;
+
+export async function claimNext(branchId: number, userId: number, client: string | null) {
   const windowsEnabled = await getCallWindowsEnabled(branchId);
   return prisma.$transaction(async (tx) => {
     await lockUserClaim(tx, userId);
@@ -299,6 +321,9 @@ export async function claimNext(branchId: number, userId: number) {
       where: {
         branchId,
         claimedById: userId,
+        AND: client
+          ? [{ OR: [{ claimedClient: client }, { claimedClient: null }, { claimedAt: { lt: new Date(Date.now() - ABANDONED_CLAIM_MS) } }] }]
+          : [],
         // A CALLBACK contact only comes back once its reminder time is due;
         // until then the manager keeps working the queue.
         OR: [
@@ -309,7 +334,12 @@ export async function claimNext(branchId: number, userId: number) {
       include: contactInclude,
       orderBy: { claimedAt: "asc" },
     });
-    if (current) return current;
+    if (current) {
+      if (client && current.claimedClient !== client) {
+        await tx.contact.update({ where: { id: current.id }, data: { claimedClient: client } });
+      }
+      return current;
+    }
 
     for (let attempt = 0; attempt < 5; attempt++) {
       const next = await nextInRotation(tx, visibleQueueWhere(branchId, windowsEnabled));
@@ -317,8 +347,8 @@ export async function claimNext(branchId: number, userId: number) {
       await lockBatch(tx, next.batchId);
 
       const result = await tx.contact.updateMany({
-        where: { id: next.id, branchId, status: ContactStatus.NEW },
-        data: { status: ContactStatus.IN_PROGRESS, claimedById: userId, claimedAt: new Date() },
+        where: { id: next.id, status: ContactStatus.NEW },
+        data: { status: ContactStatus.IN_PROGRESS, branchId, claimedById: userId, claimedClient: client, claimedAt: new Date() },
       });
       if (result.count > 0) {
         return tx.contact.findUnique({ where: { id: next.id }, include: contactInclude });
@@ -425,7 +455,7 @@ export async function releaseContact(id: number, branchId: number, userId: numbe
     const where: Prisma.ContactWhereInput = canActOnAnyContact
       ? { id, branchId }
       : { id, branchId, claimedById: userId };
-    const contact = await tx.contact.findFirst({ where });
+    const contact = await tx.contact.findFirst({ where, include: { batch: { select: { branchId: true } } } });
     if (!contact) return { error: "not_found" as const };
     if (contact.status !== ContactStatus.IN_PROGRESS && contact.status !== ContactStatus.CALLBACK) {
       return { error: "already_finished" as const };
@@ -433,7 +463,14 @@ export async function releaseContact(id: number, branchId: number, userId: numbe
 
     const updated = await tx.contact.update({
       where: { id },
-      data: { status: ContactStatus.NEW, claimedById: null, claimedAt: null, callbackAt: null },
+      data: {
+        status: ContactStatus.NEW,
+        branchId: contact.batch.branchId,
+        claimedById: null,
+        claimedClient: null,
+        claimedAt: null,
+        callbackAt: null,
+      },
       include: contactInclude,
     });
     return { contact: updated };
@@ -493,7 +530,16 @@ export async function getContactStatsForRange(
   const [statusGroups, managerGroups, liveGroups] = await Promise.all([
     prisma.contact.groupBy({ by: ["status"], where: rangeWhere, _count: { _all: true } }),
     prisma.contact.groupBy({ by: ["claimedById", "status"], where: rangeWhere, _count: { _all: true } }),
-    prisma.contact.groupBy({ by: ["status"], where: { branchId }, _count: { _all: true } }),
+    prisma.contact.groupBy({
+      by: ["status"],
+      where: {
+        OR: [
+          { branchId, status: { not: ContactStatus.NEW } },
+          { status: ContactStatus.NEW, batch: availableBatch(branchId) },
+        ],
+      },
+      _count: { _all: true },
+    }),
   ]);
 
   const rangeCount = (s: ContactStatus) => statusGroups.find((g) => g.status === s)?._count._all ?? 0;
@@ -641,10 +687,10 @@ export async function getRegionSummary(branchId: number) {
   // split by whether their base is currently active.
   const groups = await prisma.contact.groupBy({
     by: ["region", "timeGroup", "batchId"],
-    where: { branchId, status: ContactStatus.NEW, batch: { archivedAt: null } },
+    where: { status: ContactStatus.NEW, batch: { archivedAt: null, ...availableBatch(branchId) } },
     _count: { _all: true },
   });
-  const batches = await prisma.contactBatch.findMany({ where: { branchId, archivedAt: null }, select: { id: true, isActive: true } });
+  const batches = await prisma.contactBatch.findMany({ where: { archivedAt: null, ...availableBatch(branchId) }, select: { id: true, isActive: true } });
   const activeIds = new Set(batches.filter((b) => b.isActive).map((b) => b.id));
 
   type Row = { region: string; total: number; inActive: number };

@@ -7,6 +7,7 @@ import { regionLocalTime } from "../lib/regionTime";
 import { formatMoney } from "../lib/money";
 import { normalizeAddress } from "../lib/formatAddress";
 import { IconPhone, IconX } from "./icons";
+import { CopyButton } from "./CopyButton";
 
 // "Звонить!" — grabs the next contact off the shared queue and shows it as
 // a single-contact card instead of sending the manager to the queue list.
@@ -278,7 +279,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
   const clientAddress = address ? normalizeAddress(address, district) : null;
   const showBirthDateSeparately = birthDate && !fullNameIncludesBirthDate(contact?.fullName, birthDate);
   const title = contact
-    ? [contact.fullName || "Без имени", showBirthDateSeparately ? birthDate : null].filter(Boolean).join(", ")
+    ? [contact.fullName || "Без имени", showBirthDateSeparately ? birthDate : null].filter(Boolean).join(" ")
     : "Звонок";
 
   return (
@@ -294,7 +295,10 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
         >
           <IconX width={18} height={18} />
         </button>
-        <h2>{title}</h2>
+        <h2>
+          {title}
+          {contact && <CopyButton text={title} label="Скопировать ФИО и дату рождения" />}
+        </h2>
 
         {loading && <p className="muted">Ищем контакт...</p>}
         {!loading && error && !contact && <p className="error-text">{error}</p>}
@@ -313,13 +317,17 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
               >
                 <IconPhone />
               </a>
+              <CopyButton text={contact.phone} label="Скопировать номер" />
             </div>
             {extraPhones.length > 0 && (
               <div className="call-card-extra-phones">
                 {extraPhones.map((p) => (
-                  <a key={p} href={telHref(p)} onClick={() => setCalledPhone(p)}>
-                    {p}
-                  </a>
+                  <span key={p}>
+                    <a href={telHref(p)} onClick={() => setCalledPhone(p)}>
+                      {p}
+                    </a>
+                    <CopyButton text={p} label="Скопировать номер" />
+                  </span>
                 ))}
               </div>
             )}
@@ -346,6 +354,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
                           <strong className="call-card-address" title={address}>
                             {cleanedAddress ?? clientAddress?.main}
                           </strong>
+                          <CopyButton text={cleanedAddress ?? clientAddress?.main ?? address} label="Скопировать адрес" />
                           {cleanedAddress && <span className="muted"> (уточнён DaData)</span>}
                           {clientAddress && clientAddress.others.length > 0 && (
                             <details className="call-card-other-addresses">

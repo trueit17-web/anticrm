@@ -80,8 +80,10 @@ function UploadSection({ onUploaded }: { onUploaded: () => void }) {
 // Uploaded bases
 // ---------------------------------------------------------------------------
 
-function BatchesSection({ batches, loading, error, onDeleted }: {
+function BatchesSection({ batches, branches, loading, error, onDeleted }: {
   batches: ContactBatch[];
+  // Branches the user can share a base with.
+  branches: Branch[];
   loading: boolean;
   error: string | null;
   onDeleted: () => void;
@@ -112,6 +114,17 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
       setActivateError(err instanceof ApiError ? err.message : "Не удалось активировать базу");
     } finally {
       setActivatingId(null);
+    }
+  }
+
+  async function handleToggleBranch(b: ContactBatch, id: number) {
+    setActivateError(null);
+    const branchIds = b.branchIds.includes(id) ? b.branchIds.filter((x) => x !== id) : [...b.branchIds, id];
+    try {
+      await api.patch(`/contacts/batches/${b.id}/branches`, { branchIds });
+      onDeleted();
+    } catch (err) {
+      setActivateError(err instanceof ApiError ? err.message : "Не удалось сохранить филиалы");
     }
   }
 
@@ -193,6 +206,17 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
                         </span>
                       ))}
                     </span>
+                    {branches.length > 1 && (
+                      <span className="batch-branches">
+                        <span className="muted">Доступна филиалам: </span>
+                        {branches.map((br) => (
+                          <label key={br.id}>
+                            <input type="checkbox" checked={b.branchIds.includes(br.id)} onChange={() => handleToggleBranch(b, br.id)} />
+                            {br.name}
+                          </label>
+                        ))}
+                      </span>
+                    )}
                     {confirmingId === b.id && deleteError && <p className="error-text">{deleteError}</p>}
                   </span>
                   {confirmingId === b.id ? (
@@ -799,6 +823,7 @@ export function ContactsPage() {
   // /branches/mine is still loading — the backend enforces the flag anyway.
   const [moduleEnabled, setModuleEnabled] = useState(true);
   const [innModuleEnabled, setInnModuleEnabled] = useState(false);
+  const [myBranches, setMyBranches] = useState<Branch[]>([]);
 
   const [batches, setBatches] = useState<ContactBatch[]>([]);
   const [batchesLoading, setBatchesLoading] = useState(isAdmin);
@@ -857,6 +882,7 @@ export function ContactsPage() {
     api
       .get<{ branches: Branch[] }>("/branches/mine")
       .then((res) => {
+        setMyBranches(res.branches);
         const activeId = getActiveBranchId();
         const active = activeId
           ? res.branches.find((b) => b.id === activeId)
@@ -926,6 +952,7 @@ export function ContactsPage() {
             <>
               <BatchesSection
                 batches={batches}
+                branches={myBranches}
                 loading={batchesLoading}
                 error={batchesError}
                 onDeleted={handleClaimedOrChanged}

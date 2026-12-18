@@ -25,14 +25,10 @@ export async function login(
     throw new InvalidCredentialsError();
   }
 
-  // Bumping sessionVersion invalidates any token issued before this login —
-  // only the most recently issued one keeps working, everywhere else this
-  // account was logged in gets "session ended" on its next request.
-  const updated = await prisma.user.update({
-    where: { id: user.id },
-    data: { sessionVersion: { increment: 1 } },
-    include: { branch: true },
-  });
+  // Logging in does not end other sessions: one account may work from several
+  // browsers. sessionVersion still changes with the password, role or active
+  // flag (users.service.ts), which signs out every one of them.
+  const updated = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, include: { branch: true } });
 
   await prisma.loginEvent.create({
     data: { userId: user.id, ip: meta.ip, userAgent: meta.userAgent },

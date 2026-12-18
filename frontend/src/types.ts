@@ -364,6 +364,7 @@ export interface Contact {
 }
 
 export interface ContactBatch {
+  branchIds: number[];
   id: number;
   fileName: string;
   totalCount: number;

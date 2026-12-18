@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { ContactStatus, Role } from "@prisma/client";
 import { z } from "zod";
 import { resolveBranchId } from "../../utils/branchScope";
+import { listAccessibleBranches } from "../branches/branches.service";
 import { parseContactsFile } from "../../utils/parseContactsFile";
 import { lookupOrganizationByInn } from "../../utils/dadataLookup";
 import { cleanAddress } from "../../utils/dadataAddress";
@@ -10,6 +11,7 @@ import {
   exportBatchWorkbook,
   getRegionSummary,
   setBatchActive,
+  setBatchBranches,
   setCallWindowsEnabled,
   claimContact,
   claimNext,
@@ -29,6 +31,12 @@ import {
 // MANAGER is confined to contacts they claimed themselves.
 function canActOnAnyContact(role: Role): boolean {
   return role === Role.ADMIN || role === Role.SUPERADMIN;
+}
+
+// The browser the request came from (see frontend api/client.ts).
+function clientId(req: Request): string | null {
+  const value = req.headers["x-client-id"];
+  return typeof value === "string" && /^[\w-]{8,64}$/.test(value) ? value : null;
 }
 
 // multer/busboy decode multipart filenames as latin1, which turns any
@@ -164,7 +172,7 @@ export async function claimContactHandler(req: Request, res: Response) {
     return res.status(400).json({ error: "Выберите филиал" });
   }
   const id = Number(req.params.id);
-  const contact = await claimContact(id, branchId, req.user!.id);
+  const contact = await claimContact(id, branchId, req.user!.id, clientId(req));
   if (!contact) {
     return res.status(409).json({ error: "Контакт уже взят в работу" });
   }
@@ -178,7 +186,7 @@ export async function claimNextHandler(req: Request, res: Response) {
   if (branchId === null) {
     return res.status(400).json({ error: "Выберите филиал" });
   }
-  const contact = await claimNext(branchId, req.user!.id);
+  const contact = await claimNext(branchId, req.user!.id, clientId(req));
   res.json({ contact });
 }
 
@@ -363,4 +371,21 @@ export async function cleanAddressHandler(req: Request, res: Response) {
     await getDadataSecretKey(branchId)
   );
   res.json({ address });
+}
+
+const batchBranchesSchema = z.object({ branchIds: z.array(z.number().int()) });
+
+export async function setBatchBranchesHandler(req: Request, res: Response) {
+  const parsed = batchBranchesSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Выберите филиалы" });
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
+  const allowed = (await listAccessibleBranches(req.user!)).map((b) => b.id);
+  const result = await setBatchBranches(Number(req.params.id), branchId, parsed.data.branchIds, allowed);
+  if (!result.ok) {
+    return result.error === "not_found"
+      ? res.status(404).json({ error: "База не найдена" })
+      : res.status(400).json({ error: "База должна быть доступна хотя бы одному филиалу" });
+  }
+  res.json({ ok: true });
 }

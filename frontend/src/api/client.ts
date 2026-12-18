@@ -60,6 +60,18 @@ export function setSelectedDate(date: string): void {
   localStorage.setItem(SELECTED_DATE_KEY, date);
 }
 
+// Identifies this browser (shared by its tabs), so that one account open in two
+// browsers gets a separate Прозвон contact in each.
+function getClientId(): string {
+  let id = localStorage.getItem("crm_client_id");
+  if (!id) {
+    // randomUUID needs https; the fallback covers plain http.
+    id = crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    localStorage.setItem("crm_client_id", id);
+  }
+  return id;
+}
+
 function withBranchParam(path: string): string {
   const branchId = getActiveBranchId();
   if (branchId === null) return path;
@@ -79,6 +91,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    "X-Client-Id": getClientId(),
     ...(options.headers as Record<string, string> | undefined),
   };
   if (token) {

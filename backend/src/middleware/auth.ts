@@ -11,11 +11,10 @@ interface SessionPayload {
 }
 
 // A JWT only carries { id, sessionVersion } — the rest of the account (role,
-// branch, active flag) is read fresh from the DB on every request. This is
-// what lets logging in from a new place invalidate any token issued before
-// it: login() bumps User.sessionVersion, and any older token's embedded
-// value stops matching, so it's rejected here instead of trusting stale
-// claims for up to JWT_EXPIRES_IN.
+// branch, active flag) is read fresh from the DB on every request. A changed
+// password, role or active flag bumps User.sessionVersion, and older tokens
+// stop matching, so they're rejected here instead of trusting stale claims for
+// up to JWT_EXPIRES_IN.
 export const requireAuth = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   const header = req.headers.authorization;
   if (!header?.startsWith("Bearer ")) {
@@ -34,7 +33,7 @@ export const requireAuth = asyncHandler(async (req: Request, res: Response, next
 
   const user = await prisma.user.findUnique({ where: { id: payload.id }, include: { branch: true } });
   if (!user || !user.active || user.sessionVersion !== payload.sessionVersion) {
-    res.status(401).json({ error: "Сессия завершена — выполнен вход с другого устройства" });
+    res.status(401).json({ error: "Сессия завершена — войдите заново" });
     return;
   }
 

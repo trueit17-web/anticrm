@@ -9,6 +9,7 @@ import {
   exportBatchHandler,
   regionSummaryHandler,
   setBatchActiveHandler,
+  setBatchBranchesHandler,
   setCallWindowsHandler,
   claimContactHandler,
   cleanAddressHandler,
@@ -68,6 +69,11 @@ contactsRouter.patch(
   "/batches/:id/active",
   requireRole(Role.ADMIN, Role.SUPERADMIN),
   asyncHandler(setBatchActiveHandler)
+);
+contactsRouter.patch(
+  "/batches/:id/branches",
+  requireRole(Role.ADMIN, Role.SUPERADMIN),
+  asyncHandler(setBatchBranchesHandler)
 );
 contactsRouter.get(
   "/batches/:id/export",

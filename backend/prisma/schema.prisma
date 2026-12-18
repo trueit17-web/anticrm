@@ -485,6 +485,8 @@ model ContactBatch {
   totalCount   Int
   // Only the active batch feeds the call queue; at most one per branch.
   isActive     Boolean  @default(false)
+  // Branches whose managers call this base (the uploading branch by default).
+  branchIds    Int[]    @default([])
   // Set when the base was "deleted" but already had worked contacts: the
   // queued ones are removed and the batch is kept for history/statistics.
   archivedAt   DateTime?
@@ -525,6 +527,9 @@ model Contact {
   claimedById Int?
   claimedBy   User?     @relation("ContactClaimedBy", fields: [claimedById], references: [id])
   claimedAt   DateTime?
+  // Which browser took it (X-Client-Id): one account in two browsers works
+  // two separate contacts.
+  claimedClient String?
 
   resultNote String?
   // When a CALLBACK contact is due for a repeat call (the manager's reminder).
