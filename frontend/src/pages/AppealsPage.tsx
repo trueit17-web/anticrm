@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { api, ApiError, getActiveBranchId, getSelectedDate } from "../api/client";
 import { formatRuDate, todayInputValue } from "../lib/dateUtils";
-import { Appeal, OperatorStat, PetConfig, SelectOption } from "../types";
+import { Appeal, OperatorStat, PetConfig, PetProfile, SelectOption } from "../types";
 import { PetAssistant } from "../components/pet/PetAssistant";
 import { InnModule } from "../components/inn/InnModule";
 import { AppealsTable, NewAppealValues } from "../components/AppealsTable";
 import { AppealFormModal, AppealFormValues } from "../components/AppealFormModal";
 import { CallCardModal } from "../components/CallCardModal";
+import { CallbackReminder } from "../components/pet/CallbackReminder";
 import { useBranchSwitcher } from "../hooks/useBranchSwitcher";
 import {
   IconAdmin,
@@ -189,6 +190,15 @@ function DeletedAppealsPanel({ date }: { date: string }) {
   );
 }
 
+// Look of the reminder pet until /pet/config has loaded.
+const DEFAULT_REMINDER_PROFILE: PetProfile = {
+  name: "Кеша",
+  skin: "cat",
+  chattiness: 1,
+  aiEnabled: false,
+  hasOpenRouterApiKey: false,
+};
+
 export function AppealsPage() {
   const { user, logout } = useAuth();
   const [appeals, setAppeals] = useState<Appeal[]>([]);
@@ -215,6 +225,8 @@ export function AppealsPage() {
   );
   const [showTrash, setShowTrash] = useState(false);
   const [showCallCard, setShowCallCard] = useState(false);
+  // Set when the card is opened from a callback reminder (a specific contact).
+  const [resumeContactId, setResumeContactId] = useState<number | undefined>(undefined);
   const [petConfig, setPetConfig] = useState<PetConfig | null>(null);
   const tableAreaRef = useRef<HTMLDivElement>(null);
   const isNewUi = user?.uiVersion === "new";
@@ -480,7 +492,26 @@ export function AppealsPage() {
         </header>
       )}
 
-      {showCallCard && <CallCardModal onClose={() => setShowCallCard(false)} />}
+      {showCallCard && (
+        <CallCardModal
+          key={resumeContactId ?? "next"}
+          resumeContactId={resumeContactId}
+          onClose={() => {
+            setShowCallCard(false);
+            setResumeContactId(undefined);
+          }}
+        />
+      )}
+      {contactsModuleEnabled && (user.role === "MANAGER" || user.role === "ADMIN" || user.role === "SUPERADMIN") && (
+        <CallbackReminder
+          profile={petConfig?.profile ?? DEFAULT_REMINDER_PROFILE}
+          hidden={showCallCard}
+          onOpen={(id) => {
+            setResumeContactId(id);
+            setShowCallCard(true);
+          }}
+        />
+      )}
 
       {loading && <p>Загрузка...</p>}
       {error && <p className="error-text">{error}</p>}

@@ -175,6 +175,15 @@ export function listQueue(branchId: number, userId: number) {
   });
 }
 
+// Reopens one of the caller's own unresolved contacts in the call card
+// (reminder → "open card"). Read-only: the claim and status stay as they are.
+export function getOwnContact(id: number, branchId: number, userId: number) {
+  return prisma.contact.findFirst({
+    where: { id, branchId, claimedById: userId, status: { in: [ContactStatus.IN_PROGRESS, ContactStatus.CALLBACK] } },
+    include: contactInclude,
+  });
+}
+
 export function listMine(branchId: number, userId: number) {
   return prisma.contact.findMany({
     where: {
@@ -234,7 +243,16 @@ export async function claimNext(branchId: number, userId: number) {
     await lockUserClaim(tx, userId);
 
     const current = await tx.contact.findFirst({
-      where: { branchId, claimedById: userId, status: { in: [ContactStatus.IN_PROGRESS, ContactStatus.CALLBACK] } },
+      where: {
+        branchId,
+        claimedById: userId,
+        // A CALLBACK contact only comes back once its reminder time is due;
+        // until then the manager keeps working the queue.
+        OR: [
+          { status: ContactStatus.IN_PROGRESS },
+          { status: ContactStatus.CALLBACK, OR: [{ callbackAt: null }, { callbackAt: { lte: new Date() } }] },
+        ],
+      },
       include: contactInclude,
       orderBy: { claimedAt: "asc" },
     });
@@ -320,7 +338,8 @@ export async function setOutcome(
   userId: number,
   canActOnAnyContact: boolean,
   status: ContactStatus,
-  resultNote: string | null
+  resultNote: string | null,
+  callbackAt: Date | null = null
 ) {
   if (!OUTCOME_STATUSES.includes(status)) return { error: "invalid_status" as const };
 
@@ -337,7 +356,7 @@ export async function setOutcome(
 
     const updated = await tx.contact.update({
       where: { id },
-      data: { status, resultNote },
+      data: { status, resultNote, callbackAt: status === ContactStatus.CALLBACK ? callbackAt : null },
       include: contactInclude,
     });
     return { contact: updated };
@@ -364,7 +383,7 @@ export async function releaseContact(id: number, branchId: number, userId: numbe
 
     const updated = await tx.contact.update({
       where: { id },
-      data: { status: ContactStatus.NEW, claimedById: null, claimedAt: null },
+      data: { status: ContactStatus.NEW, claimedById: null, claimedAt: null, callbackAt: null },
       include: contactInclude,
     });
     return { contact: updated };
@@ -552,6 +571,7 @@ export async function convertToAppeal(
       where: { id },
       data: {
         status: ContactStatus.REACHED,
+        callbackAt: null,
         appealId: appeal.id,
         extraInfo: appendDadataInfo(contact.extraInfo, orgName, managerName),
       },

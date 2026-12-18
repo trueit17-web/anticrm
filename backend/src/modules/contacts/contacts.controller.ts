@@ -13,6 +13,7 @@ import {
   createBatch,
   deleteBatch,
   getContactStatsForRange,
+  getOwnContact,
   listBatches,
   listMine,
   listQueue,
@@ -146,6 +147,7 @@ export async function claimNextHandler(req: Request, res: Response) {
 const outcomeSchema = z.object({
   status: z.enum(["NOT_REACHED", "DECLINED", "CALLBACK", "ANSWERING_MACHINE", "NOT_PUSHED", "SKIP_ON_CODE"]),
   resultNote: z.string().nullable().optional(),
+  callbackAt: z.string().datetime().optional(),
 });
 
 export async function setOutcomeHandler(req: Request, res: Response) {
@@ -158,6 +160,10 @@ export async function setOutcomeHandler(req: Request, res: Response) {
     return res.status(400).json({ error: "Проверьте поля формы", details: parsed.error.flatten() });
   }
 
+  if (parsed.data.status === "CALLBACK" && !parsed.data.callbackAt) {
+    return res.status(400).json({ error: "Укажите, когда перезвонить" });
+  }
+
   const id = Number(req.params.id);
   const result = await setOutcome(
     id,
@@ -165,13 +171,24 @@ export async function setOutcomeHandler(req: Request, res: Response) {
     req.user!.id,
     canActOnAnyContact(req.user!.role),
     parsed.data.status as ContactStatus,
-    parsed.data.resultNote ?? null
+    parsed.data.resultNote ?? null,
+    parsed.data.callbackAt ? new Date(parsed.data.callbackAt) : null
   );
   if ("error" in result) {
     if (result.error === "not_found") return res.status(404).json({ error: "Контакт не найден" });
     return res.status(409).json({ error: "Контакт уже обработан" });
   }
   res.json({ contact: result.contact });
+}
+
+export async function resumeContactHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) {
+    return res.status(400).json({ error: "Выберите филиал" });
+  }
+  const contact = await getOwnContact(Number(req.params.id), branchId, req.user!.id);
+  if (!contact) return res.status(404).json({ error: "Контакт не найден" });
+  res.json({ contact });
 }
 
 export async function releaseContactHandler(req: Request, res: Response) {

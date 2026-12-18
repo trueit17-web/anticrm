@@ -513,6 +513,8 @@ model Contact {
   claimedAt   DateTime?
 
   resultNote String?
+  // When a CALLBACK contact is due for a repeat call (the manager's reminder).
+  callbackAt DateTime?
 
   appealId Int?    @unique
   appeal   Appeal? @relation(fields: [appealId], references: [id])

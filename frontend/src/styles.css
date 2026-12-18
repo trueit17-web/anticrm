@@ -3854,3 +3854,60 @@ body.col-resizing .col-resizer::after {
   font-size: 1.2em;
   font-weight: 800;
 }
+
+/* Callback reminder (pet as messenger) */
+.callback-reminder {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 80;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 340px;
+  padding: 12px 14px;
+  background: #fffef7;
+  color: #26241f;
+  border: 1px solid #e7dcbf;
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+.callback-reminder-pet {
+  flex: 0 0 auto;
+  animation: callback-reminder-hop 1.2s ease-in-out infinite;
+}
+@keyframes callback-reminder-hop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+.callback-reminder-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+.callback-reminder-body .muted {
+  color: #6b655a;
+}
+.callback-reminder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.callback-reminder-actions button {
+  padding: 6px 10px;
+  min-height: 0;
+  font-size: 13px;
+}
+
+.callback-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+.callback-picker input[type="datetime-local"] {
+  width: auto;
+}

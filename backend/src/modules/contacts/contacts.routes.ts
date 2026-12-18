@@ -17,6 +17,7 @@ import {
   listQueueHandler,
   lookupOrgHandler,
   releaseContactHandler,
+  resumeContactHandler,
   setOutcomeHandler,
   uploadBatchHandler,
 } from "./contacts.controller";
@@ -93,6 +94,11 @@ contactsRouter.post(
   "/claim-next",
   requireRole(Role.MANAGER, Role.ADMIN, Role.SUPERADMIN),
   asyncHandler(claimNextHandler)
+);
+contactsRouter.get(
+  "/:id/resume",
+  requireRole(Role.MANAGER, Role.ADMIN, Role.SUPERADMIN),
+  asyncHandler(resumeContactHandler)
 );
 contactsRouter.post(
   "/:id/claim",

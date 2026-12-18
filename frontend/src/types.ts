@@ -355,6 +355,7 @@ export interface Contact {
   extraInfo: string | null;
   status: ContactStatus;
   resultNote: string | null;
+  callbackAt: string | null;
   claimedBy: { id: number; fullName: string } | null;
   claimedAt: string | null;
   appealId: number | null;

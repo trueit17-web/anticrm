@@ -16,7 +16,7 @@ import { IconPhone, IconX } from "./icons";
 // the card). Clicking the overlay instead just minimizes it to a small tab
 // on the right edge — the manager's place in the queue isn't lost by an
 // accidental click elsewhere.
-export function CallCardModal({ onClose }: { onClose: () => void }) {
+export function CallCardModal({ onClose, resumeContactId }: { onClose: () => void; resumeContactId?: number }) {
   const [contact, setContact] = useState<Contact | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +25,11 @@ export function CallCardModal({ onClose }: { onClose: () => void }) {
   const [codeIn, setCodeIn] = useState("");
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  // "Перезвонить" picker + whether this contact was reopened from a reminder
+  // (closing such a card must not hand the contact back to the shared queue).
+  const [showCallback, setShowCallback] = useState(false);
+  const [callbackCustom, setCallbackCustom] = useState("");
+  const [resumed, setResumed] = useState(false);
   const [minimized, setMinimized] = useState(false);
   // Which tel: link was actually tapped — defaults to the main number, but
   // switches if the manager calls one of the "Доп. номера" links instead.
@@ -98,7 +103,7 @@ export function CallCardModal({ onClose }: { onClose: () => void }) {
       });
   }
 
-  function loadNext() {
+  function loadNext(resumeId?: number) {
     const generation = ++requestGeneration.current;
     // Anything still in flight for the previous contact is now stale —
     // stop it outright rather than just ignoring its result.
@@ -115,12 +120,18 @@ export function CallCardModal({ onClose }: { onClose: () => void }) {
     setOrgLoading(false);
     setSfrAddress(null);
     setSfrLoading(false);
-    api
-      .post<{ contact: Contact | null }>("/contacts/claim-next")
+    setShowCallback(false);
+    setCallbackCustom("");
+    setResumed(resumeId !== undefined);
+    (resumeId !== undefined
+      ? api.get<{ contact: Contact | null }>(`/contacts/${resumeId}/resume`)
+      : api.post<{ contact: Contact | null }>("/contacts/claim-next")
+    )
       .then((res) => {
         if (generation !== requestGeneration.current) return;
         setContact(res.contact);
         setCalledPhone(res.contact?.phone ?? null);
+        if (res.contact?.resultNote) setDescription(res.contact.resultNote);
         if (res.contact) {
           const { inn, address, region, depositTotal } = parseExtraInfo(res.contact.extraInfo);
           // Pre-fill "Деп." from the uploaded deposit total; the manager can
@@ -140,7 +151,7 @@ export function CallCardModal({ onClose }: { onClose: () => void }) {
   }
 
   useEffect(() => {
-    loadNext();
+    loadNext(resumeContactId);
     return () => {
       // Unmounting (card closed) — stop treating any in-flight response as
       // current so it can't call setState after the component is gone.
@@ -188,13 +199,37 @@ export function CallCardModal({ onClose }: { onClose: () => void }) {
     }
   }
 
+  // "Перезвонить" — parks the contact with a reminder time; it stays claimed by
+  // this manager and the pet reminds them when it's due.
+  async function handleCallback(at: Date) {
+    if (!contact) return;
+    if (Number.isNaN(at.getTime()) || at.getTime() <= Date.now()) {
+      setError("Укажите время в будущем");
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      await api.patch(`/contacts/${contact.id}/outcome`, {
+        status: "CALLBACK",
+        resultNote: description.trim() || null,
+        callbackAt: at.toISOString(),
+      });
+      loadNext();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Не удалось сохранить перезвон");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   // The ✕ in the corner closes the card and, if a contact is on screen,
   // returns it to the shared queue (the former "Отпустить" action) so it
   // isn't left claimed under this manager indefinitely. Closing still works
   // even if the release call fails — the contact just stays claimed and
   // resurfaces on reopen, same as before.
   async function handleCloseWithRelease() {
-    if (contact) {
+    if (contact && !resumed) {
       try {
         await api.post(`/contacts/${contact.id}/release`);
       } catch {
@@ -359,6 +394,36 @@ export function CallCardModal({ onClose }: { onClose: () => void }) {
 
             {error && <p className="error-text">{error}</p>}
 
+            {showCallback && (
+              <div className="callback-picker">
+                <span className="muted">Перезвонить через:</span>
+                {[15, 30, 60, 120].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className="secondary"
+                    disabled={submitting}
+                    onClick={() => handleCallback(new Date(Date.now() + m * 60_000))}
+                  >
+                    {m < 60 ? `${m} мин` : `${m / 60} ч`}
+                  </button>
+                ))}
+                <input
+                  type="datetime-local"
+                  value={callbackCustom}
+                  onChange={(e) => setCallbackCustom(e.target.value)}
+                  disabled={submitting}
+                />
+                <button
+                  type="button"
+                  disabled={submitting || !callbackCustom}
+                  onClick={() => handleCallback(new Date(callbackCustom))}
+                >
+                  Ок
+                </button>
+              </div>
+            )}
+
             <div className="modal-actions call-card-actions">
               <div className="call-card-outcomes">
                 <button type="button" className="secondary" onClick={() => handleOutcome("NOT_REACHED")} disabled={submitting}>
@@ -372,6 +437,9 @@ export function CallCardModal({ onClose }: { onClose: () => void }) {
                 </button>
                 <button type="button" className="secondary" onClick={() => handleOutcome("SKIP_ON_CODE")} disabled={submitting}>
                   Скип на коде
+                </button>
+                <button type="button" className="secondary" onClick={() => setShowCallback((v) => !v)} disabled={submitting}>
+                  Перезвонить
                 </button>
               </div>
               <button type="button" className="btn-save call-card-transfer" onClick={handleToTrubki} disabled={submitting}>
