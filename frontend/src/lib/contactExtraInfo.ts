@@ -26,7 +26,18 @@ const ADDRESS_LABELS = ["адрес", "адрес клиента", "address"];
 // region's capital office when the address's city isn't in that table, and
 // so the call card can show it first with the region's local time. Exported
 // so the call card can drop the duplicate region line from its generic list.
-export const REGION_LABELS = ["регион", "область", "region"];
+export const REGION_LABELS = [
+  "регион",
+  "область",
+  "обл",
+  "обл.",
+  "регионы по адресам",
+  "регион по адресам",
+  "регионы по адресу",
+  "регион по адресу",
+  "регионы",
+  "region",
+];
 // Also captured-but-kept-in-`rest`: the call card pre-fills its "Деп." field
 // from this so the manager doesn't retype the deposit total by hand.
 export const DEPOSIT_LABELS = [

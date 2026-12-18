@@ -87,7 +87,7 @@ export function timeGroupForRegion(region: string | null | undefined): TimeGroup
 }
 
 const ADDRESS_LABELS = ["адрес", "адрес клиента", "address"];
-const REGION_LABELS = ["регион", "область", "обл", "обл.", "регион/область", "область/регион", "регион (область)", "край", "субъект", "region"];
+const REGION_LABELS = ["регион", "область", "обл", "обл.", "регион/область", "область/регион", "регион (область)", "край", "субъект", "регионы по адресам", "регион по адресам", "регионы по адресу", "регион по адресу", "регионы", "region"];
 
 // Pulls the "Регион: …" value back out of a flattened extraInfo string.
 export function extractRegion(extraInfo: string | null | undefined): string | null {
