@@ -19,6 +19,7 @@ function BranchRow({
   // change it.
   const [dadataApiKey, setDadataApiKey] = useState("");
   const [clearApiKey, setClearApiKey] = useState(false);
+  const [dadataSecretKey, setDadataSecretKey] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -27,9 +28,13 @@ function BranchRow({
     setError(null);
     setSaving(true);
     try {
-      const payload: { name: string; dadataApiKey?: string | null } = { name };
-      if (clearApiKey) payload.dadataApiKey = null;
-      else if (dadataApiKey.trim()) payload.dadataApiKey = dadataApiKey.trim();
+      const payload: { name: string; dadataApiKey?: string | null; dadataSecretKey?: string | null } = { name };
+      // "Удалить ключ" drops the pair.
+      if (clearApiKey) payload.dadataApiKey = payload.dadataSecretKey = null;
+      else {
+        if (dadataApiKey.trim()) payload.dadataApiKey = dadataApiKey.trim();
+        if (dadataSecretKey.trim()) payload.dadataSecretKey = dadataSecretKey.trim();
+      }
       await api.patch(`/branches/${branch.id}`, payload);
       onSaved();
     } catch (err) {
@@ -51,7 +56,15 @@ function BranchRow({
           }
           disabled={clearApiKey}
         />
-        {branch.hasDadataApiKey && (
+        <input
+          type="password"
+          autoComplete="new-password"
+          value={dadataSecretKey}
+          onChange={(e) => setDadataSecretKey(e.target.value)}
+          placeholder={branch.hasDadataSecretKey ? "Секретный ключ задан" : "DaData секретный ключ (для адресов)"}
+          disabled={clearApiKey}
+        />
+        {(branch.hasDadataApiKey || branch.hasDadataSecretKey) && (
           <label className="toggle-inline" title="Убрать ключ этого филиала — будет использован общий ключ сервера">
             <input type="checkbox" checked={clearApiKey} onChange={(e) => setClearApiKey(e.target.checked)} />
             Удалить ключ
@@ -72,7 +85,8 @@ function BranchRow({
         <a href="https://dadata.ru/api/find-party/" target="_blank" rel="noreferrer">
           dadata.ru/api/find-party
         </a>
-        .
+        . С секретным ключом непонятные адреса в карточке звонка проверяются автоматически через платную
+        стандартизацию DaData (20 коп. за адрес, списывается с баланса).
       </p>
       {error && <p className="error-text">{error}</p>}
     </li>

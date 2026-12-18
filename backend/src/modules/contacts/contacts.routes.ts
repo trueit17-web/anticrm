@@ -11,6 +11,7 @@ import {
   setBatchActiveHandler,
   setCallWindowsHandler,
   claimContactHandler,
+  cleanAddressHandler,
   claimNextHandler,
   convertToAppealHandler,
   deleteBatchHandler,
@@ -119,6 +120,11 @@ contactsRouter.patch(
   "/:id/outcome",
   requireRole(Role.MANAGER, Role.ADMIN, Role.SUPERADMIN),
   asyncHandler(setOutcomeHandler)
+);
+contactsRouter.post(
+  "/:id/clean-address",
+  requireRole(Role.MANAGER, Role.ADMIN, Role.SUPERADMIN),
+  asyncHandler(cleanAddressHandler)
 );
 contactsRouter.post(
   "/:id/release",

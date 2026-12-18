@@ -45,6 +45,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
   const [orgManagerName, setOrgManagerName] = useState<string | null>(null);
   const [orgLoading, setOrgLoading] = useState(false);
   const [sfrAddress, setSfrAddress] = useState<string | null>(null);
+  const [cleanedAddress, setCleanedAddress] = useState<string | null>(null);
   const [sfrLoading, setSfrLoading] = useState(false);
 
   // Bumped on every loadNext() call — org/SFR lookups (and the claim-next
@@ -124,6 +125,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
     setOrgLoading(false);
     setSfrAddress(null);
     setSfrLoading(false);
+    setCleanedAddress(null);
     setShowCallback(false);
     setCallbackCustom("");
     setResumed(resumeId !== undefined);
@@ -142,7 +144,22 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
           // still overwrite it before pressing "Передать".
           if (depositTotal) setDep(depositTotal);
           if (inn) lookupOrg(inn, generation);
-          if (address || region) lookupSfr(address ? normalizeAddress(address, district).main : "", region, generation);
+          const normalized = address ? normalizeAddress(address, district) : null;
+          if (address && normalized?.unclear) {
+            // Region and district give DaData the context the address lacks.
+            const query = [region, district, address.split(";")[0]].filter(Boolean).join(", ").slice(0, 300);
+            api
+              .post<{ address: string | null }>(`/contacts/${res.contact.id}/clean-address`, { query })
+              .then((cleaned) => {
+                if (generation !== requestGeneration.current) return;
+                setCleanedAddress(cleaned.address);
+                if (cleaned.address) lookupSfr(cleaned.address, region, generation);
+                else lookupSfr(normalized.main, region, generation);
+              })
+              .catch(() => {
+                if (generation === requestGeneration.current) lookupSfr(normalized.main, region, generation);
+              });
+          } else if (address || region) lookupSfr(normalized?.main ?? "", region, generation);
         }
       })
       .catch((err) => {
@@ -327,8 +344,9 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
                         <div>
                           <strong>Адрес клиента: </strong>
                           <strong className="call-card-address" title={address}>
-                            {clientAddress?.main}
+                            {cleanedAddress ?? clientAddress?.main}
                           </strong>
+                          {cleanedAddress && <span className="muted"> (уточнён DaData)</span>}
                           {clientAddress && clientAddress.others.length > 0 && (
                             <details className="call-card-other-addresses">
                               <summary>Другие адреса: {clientAddress.others.length}</summary>

@@ -63,6 +63,10 @@ model Branch {
   // название организации" lookup on the call card. Falls back to the
   // DADATA_API_KEY env var when unset.
   dadataApiKey    String?
+  // Secret half of the DaData pair, needed only for the paid address
+  // standardization of unclear client addresses. Falls back to
+  // DADATA_SECRET_KEY. Write-only like dadataApiKey.
+  dadataSecretKey String?
 
   // SUPERADMIN-controlled toggle (Филиалы page) for the "Считать кош"
   // module — reads outgoing USDT TRC-20 transfers of the branch's source
@@ -549,4 +553,12 @@ model SocialFundOffice {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// DaData standardization results, so that each address is paid for only once.
+// result = null: DaData couldn't recognise it either.
+model AddressCleanCache {
+  hash      String   @id
+  result    String?
+  createdAt DateTime @default(now())
 }

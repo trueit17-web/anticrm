@@ -4,7 +4,8 @@ import { z } from "zod";
 import { resolveBranchId } from "../../utils/branchScope";
 import { parseContactsFile } from "../../utils/parseContactsFile";
 import { lookupOrganizationByInn } from "../../utils/dadataLookup";
-import { getDadataApiKey } from "../branches/branches.service";
+import { cleanAddress } from "../../utils/dadataAddress";
+import { getDadataApiKey, getDadataSecretKey } from "../branches/branches.service";
 import {
   exportBatchWorkbook,
   getRegionSummary,
@@ -339,4 +340,27 @@ export async function lookupOrgHandler(req: Request, res: Response) {
   const apiKey = branchId !== null ? await getDadataApiKey(branchId) : process.env.DADATA_API_KEY || null;
   const result = await lookupOrganizationByInn(parsed.data.inn.trim(), apiKey);
   res.json(result);
+}
+
+const cleanAddressSchema = z.object({ query: z.string().trim().min(5).max(300) });
+
+// An unclear client address on the call card → DaData standardization. Each
+// call may cost money, so only for a contact the user is working on.
+export async function cleanAddressHandler(req: Request, res: Response) {
+  const parsed = cleanAddressSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Укажите адрес" });
+  }
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) {
+    return res.status(400).json({ error: "Выберите филиал" });
+  }
+  const contact = await getOwnContact(Number(req.params.id), branchId, req.user!.id);
+  if (!contact) return res.status(404).json({ error: "Контакт не найден" });
+  const address = await cleanAddress(
+    parsed.data.query,
+    await getDadataApiKey(branchId),
+    await getDadataSecretKey(branchId)
+  );
+  res.json({ address });
 }

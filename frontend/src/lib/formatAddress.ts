@@ -25,6 +25,8 @@ export interface NormalizedAddress {
   main: string;
   // Other, different addresses found in the same cell.
   others: string[];
+  // No confident result: no house/street found, or no town at all.
+  unclear: boolean;
 }
 
 const STREET_TYPES: Record<string, string> = {
@@ -485,7 +487,7 @@ export function normalizeAddress(cell: string, district?: string | null): Normal
     .map((v, order) => ({ p: parseVariant(v, cities, cityHint), order }))
     .filter((x): x is { p: Parsed; order: number } => x.p !== null)
     .filter((x) => x.p.street && x.p.house);
-  if (parsed.length === 0) return { main: variants[0] ?? cell, others: [] };
+  if (parsed.length === 0) return { main: variants[0] ?? cell, others: [], unclear: true };
 
   // Group equal addresses, fullest first, so partial spellings join them.
   const groups: { p: Parsed; key: string[]; votes: number; order: number }[] = [];
@@ -510,5 +512,5 @@ export function normalizeAddress(cell: string, district?: string | null): Normal
   groups.sort((a, b) => b.votes - a.votes || filled(b.p) - filled(a.p) || a.order - b.order);
 
   const [best, ...rest] = groups;
-  return { main: format(best.p), others: rest.map((g) => format(g.p)) };
+  return { main: format(best.p), others: rest.map((g) => format(g.p)), unclear: !best.p.settlement };
 }
