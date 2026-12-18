@@ -1,4 +1,5 @@
 import { normalizeJsDateString } from "./normalizeDate";
+import { expandAbbreviations } from "./expandAbbreviations";
 // Contact.extraInfo is a flattened "Label: value; Label: value" string (see
 // backend/src/utils/parseContactsFile.ts). Pulls out the couple of labels
 // the call card treats specially — birth date and any extra phone numbers —
@@ -115,7 +116,15 @@ export function parseExtraInfo(extraInfo: string | null | undefined): ParsedExtr
     }
   }
 
-  return { birthDate, extraPhones, inn, address, region, depositTotal, rest };
+  return {
+    birthDate,
+    extraPhones,
+    inn,
+    address: address && expandAbbreviations(address),
+    region: region && expandAbbreviations(region),
+    depositTotal,
+    rest,
+  };
 }
 
 // True if `fullName` already visibly contains the birth date (real-world

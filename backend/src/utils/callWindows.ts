@@ -1,3 +1,4 @@
+import { expandAbbreviations } from "./expandAbbreviations";
 // "Прозвон": contacts are called in a rolling east → west schedule, by the
 // operators' clock (Europe/Kyiv, same zone the ТФ shifts use). A contact's
 // time group comes from its "Регион"; contacts of a group only enter the
@@ -62,7 +63,7 @@ const GROUP_REGIONS: Record<Exclude<TimeGroup, "OTHER">, [string, string][]> = {
     ["рязан", "Рязанская область"], ["ростов", "Ростовская область"], ["татарстан", "Татарстан"],
     ["мордов", "Мордовия"], ["марий", "Марий Эл"], ["адыге", "Адыгея"], ["псков", "Псковская область"],
     ["пенз", "Пензенская область"], ["орлов", "Орловская область"], ["новгородск", "Новгородская область"],
-    ["нижегородск", "Нижегородская область"], ["липецк", "Липецкая область"], ["краснодар", "Краснодарский край"],
+    ["нижегород", "Нижегородская область"], ["нижний новгород", "Нижегородская область"], ["липецк", "Липецкая область"], ["краснодар", "Краснодарский край"],
     ["костром", "Костромская область"], ["киров", "Кировская область"], ["калуж", "Калужская область"],
     ["иванов", "Ивановская область"], ["воронеж", "Воронежская область"], ["вологод", "Вологодская область"],
     ["волгоград", "Волгоградская область"], ["владимир", "Владимирская область"], ["брянск", "Брянская область"],
@@ -73,7 +74,7 @@ const GROUP_REGIONS: Record<Exclude<TimeGroup, "OTHER">, [string, string][]> = {
 };
 
 function matchRegion(text: string | null | undefined): { group: TimeGroup; name: string } | null {
-  const r = (text ?? "").trim().toLowerCase();
+  const r = expandAbbreviations(text ?? "").trim().toLowerCase();
   if (!r) return null;
   for (const group of ["SIBERIA", "URAL", "EUROPE"] as const) {
     const hit = GROUP_REGIONS[group].find(([stem]) => r.includes(stem));
@@ -142,7 +143,7 @@ function extractLabeled(extraInfo: string | null | undefined, labels: string[]):
 export function resolveRegion(extraInfo: string | null | undefined): { region: string | null; group: TimeGroup } {
   const column = extractLabeled(extraInfo, REGION_LABELS);
   const fromColumn = matchRegion(column);
-  if (fromColumn) return { region: column, group: fromColumn.group };
+  if (fromColumn) return { region: expandAbbreviations(column!), group: fromColumn.group };
   const fromAddress = matchRegion(extractLabeled(extraInfo, ADDRESS_LABELS));
   if (fromAddress) return { region: fromAddress.name, group: fromAddress.group };
   return { region: column, group: "OTHER" };

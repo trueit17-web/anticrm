@@ -4,6 +4,8 @@
 // the cell is split, every variant parsed, and the most repeated one wins.
 // (\b doesn't work with Cyrillic, hence the explicit space/comma handling.)
 
+import { expandAbbreviations } from "./expandAbbreviations";
+
 interface Parsed {
   district: string;
   settlementType: string;
@@ -91,7 +93,7 @@ function capitalizeName(name: string): string {
 }
 
 function preprocess(variant: string): string {
-  let t = ` ${variant.toLowerCase()} `.replace(/ё/g, "е");
+  let t = ` ${expandAbbreviations(variant).toLowerCase()} `.replace(/ё/g, "е");
   // Excel turned "8/1" into the date "08.янв".
   t = t.replace(/(\d{1,2})\.(янв|фев|мар|апр|май|июн|июл|авг|сен|окт|ноя|дек)\.?/g, (_m, d, mon) => `${Number(d)}/${MONTHS[mon]}`);
   t = t.replace(/\sот\s+\d{1,2}[\s./]\d{1,2}[\s./]\d{2,4}.*$/, " ");
