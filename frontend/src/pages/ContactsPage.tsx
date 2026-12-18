@@ -115,13 +115,21 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
   const [confirmingId, setConfirmingId] = useState<number | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteInfo, setDeleteInfo] = useState<string | null>(null);
+  const [showArchive, setShowArchive] = useState(false);
 
   async function handleDelete(id: number) {
     setDeleteError(null);
+    setDeleteInfo(null);
     setDeleting(true);
     try {
-      await api.delete(`/contacts/batches/${id}`);
+      const res = await api.delete<{ archived: boolean; removed: number }>(`/contacts/batches/${id}`);
       setConfirmingId(null);
+      setDeleteInfo(
+        res.archived
+          ? `База отправлена в архив и снята с обзвона. Удалено контактов из очереди: ${res.removed}.`
+          : `База удалена (контактов: ${res.removed}).`
+      );
       onDeleted();
     } catch (err) {
       setDeleteError(err instanceof ApiError ? err.message : "Не удалось удалить базу");
@@ -130,18 +138,22 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
     }
   }
 
+  const activeBatches = batches.filter((b) => !b.archivedAt);
+  const archivedBatches = batches.filter((b) => b.archivedAt);
+
   return (
     <section className="admin-field-card fit-content">
-      <h2>Загруженные базы{batches.length > 0 ? ` (${batches.length})` : ""}</h2>
+      <h2>Загруженные базы{activeBatches.length > 0 ? ` (${activeBatches.length})` : ""}</h2>
       <p className="muted">В работе (очередь на прозвон) — только активная база.</p>
       {activateError && <p className="error-text">{activateError}</p>}
+      {deleteInfo && <p className="muted">{deleteInfo}</p>}
       {loading && <p className="muted">Загрузка...</p>}
       {error && <p className="error-text">{error}</p>}
-      {!loading && !error && batches.length === 0 && <p className="muted">Баз пока нет.</p>}
-      {!loading && !error && batches.length > 0 && (
+      {!loading && !error && activeBatches.length === 0 && <p className="muted">Баз пока нет.</p>}
+      {!loading && !error && activeBatches.length > 0 && (
         <div className="batches-scroll">
           <ul className="admin-option-list">
-            {batches.map((b) => {
+            {activeBatches.map((b) => {
               const c = b.counts;
               const reached = c.REACHED ?? 0;
               const notReached = c.NOT_REACHED ?? 0;
@@ -149,6 +161,7 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
               const callback = c.CALLBACK ?? 0;
               const inProgress = c.IN_PROGRESS ?? 0;
               const remaining = c.NEW ?? 0;
+              const worked = Object.entries(c).reduce((sum, [status, n]) => (status === "NEW" ? sum : sum + (n ?? 0)), 0);
               return (
                 <li key={b.id}>
                   <span>
@@ -164,9 +177,13 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
                   </span>
                   {confirmingId === b.id ? (
                     <span className="admin-option-actions">
-                      <span className="muted">Удалить базу «{b.fileName}» ({b.totalCount} шт.)?</span>
+                      <span className="muted">
+                        {worked > 0
+                          ? `В базе «${b.fileName}» уже обработано контактов: ${worked}. Она уйдёт в архив и будет снята с обзвона, а ${remaining} контактов из очереди удалятся.`
+                          : `Удалить базу «${b.fileName}» (${b.totalCount} шт.)?`}
+                      </span>
                       <button className="secondary" disabled={deleting} onClick={() => handleDelete(b.id)}>
-                        {deleting ? "Удаление..." : "Да, удалить"}
+                        {deleting ? "Удаление..." : worked > 0 ? "Да, в архив" : "Да, удалить"}
                       </button>
                       <button
                         className="secondary"
@@ -199,6 +216,29 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
               );
             })}
           </ul>
+        </div>
+      )}
+      {!loading && !error && archivedBatches.length > 0 && (
+        <div>
+          <button type="button" className="secondary" onClick={() => setShowArchive((v) => !v)}>
+            {showArchive ? "Скрыть архив" : `Архив (${archivedBatches.length})`}
+          </button>
+          {showArchive && (
+            <ul className="admin-option-list">
+              {archivedBatches.map((b) => (
+                <li key={b.id}>
+                  <span>
+                    {b.fileName} — {b.totalCount} шт., {formatDateTime(b.createdAt)}
+                    <br />
+                    <span className="muted">
+                      в архиве с {formatDateTime(b.archivedAt!)}, передал: {b.counts.REACHED ?? 0}, недозвон:{" "}
+                      {b.counts.NOT_REACHED ?? 0}, отказ: {b.counts.DECLINED ?? 0}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </section>

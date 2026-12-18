@@ -81,15 +81,9 @@ export async function deleteBatchHandler(req: Request, res: Response) {
   const id = Number(req.params.id);
   const result = await deleteBatch(id, branchId);
   if (!result.ok) {
-    if (result.error === "not_found") {
-      return res.status(404).json({ error: "База не найдена" });
-    }
-    return res.status(409).json({
-      error: `В базе есть ${result.activeCount} контакт(ов) в работе или уже обработанных — удаление отменено`,
-      activeCount: result.activeCount,
-    });
+    return res.status(404).json({ error: "База не найдена" });
   }
-  res.status(204).send();
+  res.json({ archived: result.archived, removed: result.removed });
 }
 
 export async function activateBatchHandler(req: Request, res: Response) {
@@ -98,7 +92,10 @@ export async function activateBatchHandler(req: Request, res: Response) {
     return res.status(400).json({ error: "Выберите филиал" });
   }
   const result = await activateBatch(Number(req.params.id), branchId);
-  if (!result.ok) return res.status(404).json({ error: "База не найдена" });
+  if (!result.ok) {
+    if (result.error === "archived") return res.status(409).json({ error: "База в архиве — активировать её нельзя" });
+    return res.status(404).json({ error: "База не найдена" });
+  }
   res.status(204).send();
 }
 

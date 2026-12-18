@@ -7,6 +7,7 @@ import { StatsPage } from "./pages/StatsPage";
 import { AdminPage } from "./pages/AdminPage";
 import { ContactsPage } from "./pages/ContactsPage";
 import { ChangelogPage } from "./pages/ChangelogPage";
+import { GlobalCallbackReminder } from "./components/pet/GlobalCallbackReminder";
 
 export function App() {
   return (
@@ -55,6 +56,7 @@ export function App() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <GlobalCallbackReminder />
     </AuthProvider>
   );
 }

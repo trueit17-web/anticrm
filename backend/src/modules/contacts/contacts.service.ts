@@ -124,20 +124,29 @@ async function lockBatch(tx: Prisma.TransactionClient, batchId: number) {
 }
 
 export type DeleteBatchResult =
-  | { ok: true }
-  | { ok: false; error: "not_found" | "has_active_contacts"; activeCount?: number };
+  | { ok: true; archived: boolean; removed: number }
+  | { ok: false; error: "not_found" };
 
+// A batch with no worked contacts is deleted outright. Once someone has
+// already called from it (any contact past NEW) it can't just vanish — its
+// history feeds the statistics — so the still-queued contacts are removed and
+// the batch is archived and taken off the call queue instead.
 export async function deleteBatch(id: number, branchId: number): Promise<DeleteBatchResult> {
   return prisma.$transaction(async (tx) => {
     await lockBatch(tx, id);
     const batch = await tx.contactBatch.findFirst({ where: { id, branchId }, select: { id: true } });
     if (!batch) return { ok: false, error: "not_found" };
 
-    const activeCount = await tx.contact.count({ where: { batchId: id, status: { not: ContactStatus.NEW } } });
-    if (activeCount > 0) return { ok: false, error: "has_active_contacts", activeCount };
+    const workedCount = await tx.contact.count({ where: { batchId: id, status: { not: ContactStatus.NEW } } });
+    if (workedCount === 0) {
+      const removed = await tx.contact.count({ where: { batchId: id } });
+      await tx.contactBatch.delete({ where: { id } });
+      return { ok: true, archived: false, removed };
+    }
 
-    await tx.contactBatch.delete({ where: { id } });
-    return { ok: true };
+    const { count: removed } = await tx.contact.deleteMany({ where: { batchId: id, status: ContactStatus.NEW } });
+    await tx.contactBatch.update({ where: { id }, data: { isActive: false, archivedAt: new Date() } });
+    return { ok: true, archived: true, removed };
   });
 }
 
@@ -149,12 +158,13 @@ function visibleQueueWhere(branchId: number, _userId?: number): Prisma.ContactWh
   return { branchId, status: ContactStatus.NEW, batch: { isActive: true } };
 }
 
-export type ActivateBatchResult = { ok: true } | { ok: false; error: "not_found" };
+export type ActivateBatchResult = { ok: true } | { ok: false; error: "not_found" | "archived" };
 
 export async function activateBatch(id: number, branchId: number): Promise<ActivateBatchResult> {
   return prisma.$transaction(async (tx) => {
-    const batch = await tx.contactBatch.findFirst({ where: { id, branchId }, select: { id: true } });
+    const batch = await tx.contactBatch.findFirst({ where: { id, branchId }, select: { id: true, archivedAt: true } });
     if (!batch) return { ok: false, error: "not_found" };
+    if (batch.archivedAt) return { ok: false, error: "archived" };
     await tx.contactBatch.updateMany({ where: { branchId, isActive: true, id: { not: id } }, data: { isActive: false } });
     await tx.contactBatch.update({ where: { id }, data: { isActive: true } });
     return { ok: true };
