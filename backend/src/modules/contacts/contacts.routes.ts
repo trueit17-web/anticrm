@@ -10,6 +10,8 @@ import {
   regionSummaryHandler,
   setBatchActiveHandler,
   setBatchBranchesHandler,
+  postponeContactHandler,
+  searchContactsHandler,
   setCallWindowsHandler,
   claimContactHandler,
   cleanAddressHandler,
@@ -131,6 +133,16 @@ contactsRouter.post(
   "/:id/clean-address",
   requireRole(Role.MANAGER, Role.ADMIN, Role.SUPERADMIN),
   asyncHandler(cleanAddressHandler)
+);
+contactsRouter.post(
+  "/:id/postpone",
+  requireRole(Role.MANAGER, Role.ADMIN, Role.SUPERADMIN),
+  asyncHandler(postponeContactHandler)
+);
+contactsRouter.get(
+  "/search",
+  requireRole(Role.MANAGER, Role.ADMIN, Role.SUPERADMIN),
+  asyncHandler(searchContactsHandler)
 );
 contactsRouter.post(
   "/:id/release",

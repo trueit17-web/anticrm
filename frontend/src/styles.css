@@ -4068,3 +4068,72 @@ body.col-resizing .col-resizer::after {
   gap: 5px;
   margin-right: 14px;
 }
+
+.conv-seg--lep,
+.conv-dot--lep {
+  background: #4f8f8b;
+}
+
+.conv-seg--skipImmediate,
+.conv-dot--skipImmediate {
+  background: #b56b7c;
+}
+
+.conv-seg--oper,
+.conv-dot--oper {
+  background: #6f7350;
+}
+
+/* «Отложить»: tiles of put-aside contacts on the right edge. */
+.postponed-tiles {
+  position: fixed;
+  top: 30%;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.postponed-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 200px;
+  padding: 8px 12px;
+  border-radius: 10px 0 0 10px;
+  font-size: 12px;
+  text-align: left;
+  background: var(--primary);
+  color: white;
+  box-shadow: -4px 0 14px rgba(0, 0, 0, 0.25);
+}
+
+.postponed-tile strong {
+  max-width: 176px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.my-calls {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.my-calls li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.call-card-outcomes {
+  flex-wrap: wrap;
+}

@@ -335,7 +335,10 @@ export type ContactStatus =
   | "CALLBACK"
   | "ANSWERING_MACHINE"
   | "NOT_PUSHED"
-  | "SKIP_ON_CODE";
+  | "SKIP_ON_CODE"
+  | "LEP"
+  | "SKIP_IMMEDIATE"
+  | "OPER";
 
 export const CONTACT_STATUS_LABELS: Record<ContactStatus, string> = {
   NEW: "Новый",
@@ -347,6 +350,9 @@ export const CONTACT_STATUS_LABELS: Record<ContactStatus, string> = {
   ANSWERING_MACHINE: "АО",
   NOT_PUSHED: "Недожал",
   SKIP_ON_CODE: "Скип на коде",
+  LEP: "ЛЭП",
+  SKIP_IMMEDIATE: "Скип сразу",
+  OPER: "Опер",
 };
 
 export interface Contact {
@@ -357,6 +363,7 @@ export interface Contact {
   status: ContactStatus;
   resultNote: string | null;
   callbackAt: string | null;
+  postponedAt: string | null;
   claimedBy: { id: number; fullName: string } | null;
   claimedAt: string | null;
   appealId: number | null;
@@ -395,6 +402,9 @@ export interface ContactManagerStat {
   answeringMachine: number;
   notPushed: number;
   skipOnCode: number;
+  lep: number;
+  skipImmediate: number;
+  oper: number;
   total: number;
 }
 
@@ -409,6 +419,9 @@ export interface ContactRangeStats {
   answeringMachine: number;
   notPushed: number;
   skipOnCode: number;
+  lep: number;
+  skipImmediate: number;
+  oper: number;
   handled: number;
   byManager: ContactManagerStat[];
 }

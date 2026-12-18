@@ -51,6 +51,7 @@ const SETTLEMENT_TYPES: Record<string, string> = {
   пгт: "пгт", рп: "пгт",
   "ст-ца": "ст-ца", станица: "ст-ца",
   х: "х.", хутор: "х.", хут: "х.", ст: "ст-ца",
+  сл: "сл.",
 };
 
 // Cities recognised even without "г." — the region capitals and the towns of
@@ -105,8 +106,17 @@ const REPUBLICS =
 const STARTS_WITH_NAME =
   /^[\s,.-]*(?:[а-я-]+\s+)?[а-я-]+(?:ая|ий|ый|ой)\s+(?:ул|улица|пр-кт|пр-т|пр|проспект|пер|переулок|б-р|бульвар|ш|шоссе|наб|набережная|проезд|тракт|аллея|туп|р-н|р-он|район|мкр)(?=[\s,.]|$)/;
 
+const LOOKALIKES: Record<string, string> = {
+  a: "а", c: "с", e: "е", o: "о", p: "р", x: "х", y: "у", k: "к", m: "м", t: "т", b: "в", h: "н",
+};
+
 function preprocess(variant: string): string {
   let t = ` ${expandAbbreviations(variant).toLowerCase()} `.replace(/ё/g, "е");
+  // Latin look-alikes typed inside a Russian word ("воpонежская").
+  t = t.replace(/[a-zа-я]{2,}/g, (w) => (/[а-я]/.test(w) ? w.replace(/[aceopxykmtbh]/g, (c) => LOOKALIKES[c]) : w));
+  t = t.replace(/(^|[\s,])р\.\s*п\.?(?=[\s,])/g, "$1пгт ");
+  t = t.replace(/(^\s*|,\s*)слобода\s+/g, "$1сл. ");
+  t = t.replace(/([а-я]+(?:ский|цкий))\s+р\.?(?=\s+[а-я]{3,})/g, "$1 р-н");
   // Excel turned "8/1" into the date "08.янв".
   t = t.replace(/(\d{1,2})\.(янв|фев|мар|апр|май|июн|июл|авг|сен|окт|ноя|дек)\.?/g, (_m, d, mon) => `${Number(d)}/${MONTHS[mon]}`);
   t = t.replace(/\sот\s+\d{1,2}[\s./]\d{1,2}[\s./]\d{2,4}.*$/, " ");
@@ -206,8 +216,13 @@ function findCity(text: string, inCell: Set<string>): { name: string; start: num
       const after = words[i + size]?.w ?? "";
       const afterNext = words[i + size + 1]?.w ?? "";
       const marked = !!glued || marker.test(before) || marker.test(after);
+      // "советский воронеж": the city district in front of a big city.
+      if (!marked && /(ий|ый|ой)$/.test(name) && MAJOR_CITIES.includes(after)) continue;
       if (STREET_TYPES[before]) continue;
-      if (!marked && STREET_TYPES[after] && !/^[а-я]{3,}/.test(afterNext)) continue;
+      // "п. заречный" is a village even though a town shares the name.
+      if (!marked && before !== "ст" && SETTLEMENT_TYPES[before]) continue;
+      // "нововоронеж набережная 34": the city, then Набережная street.
+      if (!marked && STREET_TYPES[after] && after !== "набережная" && !/^[а-я]{3,}/.test(afterNext)) continue;
       if (!marked && /^\d/.test(after) && !/^[а-я]{2,}/.test(afterNext)) continue;
       let end = words[i + size - 1].end;
       if (marker.test(before)) start = words[i - 1].start;
@@ -362,7 +377,7 @@ function parseVariant(variant: string, cities: Set<string>, cityHint: string): P
     }
 
     const endsName = !next || next === "," || NUMBER.test(next) || next === "д" || next === "дом";
-    if (w === "набережная" && buf.length === 0 && endsName) {
+    if (w === "набережная" && buf.length === 0 && (endsName || !!STREET_TYPES[next!])) {
       buf.push(w);
       continue;
     }
@@ -402,6 +417,11 @@ function parseVariant(variant: string, cities: Set<string>, cityHint: string): P
     }
 
     if (NUMBER.test(w)) {
+      // "терновка 70 лет октября": the number is part of the name, not a house.
+      if (next === "лет" && /^\d+$/.test(w)) {
+        buf.push(w);
+        continue;
+      }
       // "8 марта", "40 лет октября", "5-я линия": part of a street name.
       const startsName = buf.length === 0 && !p.street && isWord(next) && !/^[а-д]$/.test(next!);
       if (startsName && /^\d+$/.test(w)) {
@@ -486,12 +506,18 @@ export function normalizeAddress(cell: string, district?: string | null): Normal
   const parsed = variants
     .map((v, order) => ({ p: parseVariant(v, cities, cityHint), order }))
     .filter((x): x is { p: Parsed; order: number } => x.p !== null)
-    .filter((x) => x.p.street && x.p.house);
-  if (parsed.length === 0) return { main: variants[0] ?? cell, others: [], unclear: true };
+    .filter((x) => x.p.house);
+  // Villages often have no streets: accept "п. Заречный, д. 51" when no
+  // spelling in the cell names one.
+  const withStreet = parsed.filter((x) => x.p.street);
+  const usable = withStreet.length
+    ? withStreet
+    : parsed.filter((x) => x.p.settlement && x.p.settlementType !== "г.");
+  if (usable.length === 0) return { main: variants[0] ?? cell, others: [], unclear: true };
 
   // Group equal addresses, fullest first, so partial spellings join them.
   const groups: { p: Parsed; key: string[]; votes: number; order: number }[] = [];
-  for (const x of [...parsed].sort((a, b) => filled(b.p) - filled(a.p) || a.order - b.order)) {
+  for (const x of [...usable].sort((a, b) => filled(b.p) - filled(a.p) || a.order - b.order)) {
     const key = keys(x.p);
     const group = groups.find((g) => fitsInto(key, g.key) && sameHouse(x.p, g.p));
     if (group) {
@@ -509,7 +535,19 @@ export function normalizeAddress(cell: string, district?: string | null): Normal
       groups.push({ p: { ...x.p }, key, votes: 1, order: x.order });
     }
   }
-  groups.sort((a, b) => b.votes - a.votes || filled(b.p) - filled(a.p) || a.order - b.order);
+  // On equal votes a spelling that names the town or village wins.
+  groups.sort((a, b) => b.votes - a.votes || Number(!!b.p.settlement) - Number(!!a.p.settlement) || filled(b.p) - filled(a.p) || a.order - b.order);
+
+  // Spellings without the town may be the majority: take the town's name from
+  // a variant that agrees on the house.
+  const top = groups[0];
+  if (!top.p.settlement) {
+    // The same address: the house agrees, or the "street" swallowed that town's name.
+    const named = groups.findIndex(
+      (g) => g.p.settlement && (sameHouse(g.p, top.p) || top.p.street.includes(g.p.settlement))
+    );
+    if (named > 0) groups.unshift(...groups.splice(named, 1));
+  }
 
   const [best, ...rest] = groups;
   return { main: format(best.p), others: rest.map((g) => format(g.p)), unclear: !best.p.settlement };

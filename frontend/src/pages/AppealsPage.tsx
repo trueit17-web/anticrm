@@ -8,6 +8,7 @@ import { InnModule } from "../components/inn/InnModule";
 import { AppealsTable, NewAppealValues } from "../components/AppealsTable";
 import { AppealFormModal, AppealFormValues } from "../components/AppealFormModal";
 import { CallCardModal } from "../components/CallCardModal";
+import { MyCallsModal } from "../components/MyCallsModal";
 import { CALL_CARD_EVENT } from "../components/pet/GlobalCallbackReminder";
 import { useBranchSwitcher } from "../hooks/useBranchSwitcher";
 import {
@@ -216,6 +217,9 @@ export function AppealsPage() {
   );
   const [showTrash, setShowTrash] = useState(false);
   const [showCallCard, setShowCallCard] = useState(false);
+  const [showMyCalls, setShowMyCalls] = useState(false);
+  // Set when the card is opened from «Мои номера» rather than by «Звонить!».
+  const [resumeContactId, setResumeContactId] = useState<number | undefined>(undefined);
   // Tell the global callback reminder while this card is open.
   useEffect(() => {
     window.dispatchEvent(new CustomEvent(CALL_CARD_EVENT, { detail: { open: showCallCard } }));
@@ -458,9 +462,20 @@ export function AppealsPage() {
         )}
       </div>
       {contactsModuleEnabled && (user.role === "MANAGER" || user.role === "ADMIN" || user.role === "SUPERADMIN") && (
-        <button className="btn-call" onClick={() => setShowCallCard(true)}>
-          Звонить!
-        </button>
+        <>
+          <button className="secondary" onClick={() => setShowMyCalls(true)}>
+            Мои номера
+          </button>
+          <button
+            className="btn-call"
+            onClick={() => {
+              setResumeContactId(undefined);
+              setShowCallCard(true);
+            }}
+          >
+            Звонить!
+          </button>
+        </>
       )}
     </div>
   );
@@ -488,7 +503,17 @@ export function AppealsPage() {
         </header>
       )}
 
-      {showCallCard && <CallCardModal onClose={() => setShowCallCard(false)} />}
+      {showCallCard && <CallCardModal resumeContactId={resumeContactId} onClose={() => setShowCallCard(false)} />}
+      {showMyCalls && (
+        <MyCallsModal
+          onClose={() => setShowMyCalls(false)}
+          onOpen={(id) => {
+            setShowMyCalls(false);
+            setResumeContactId(id);
+            setShowCallCard(true);
+          }}
+        />
+      )}
 
       {loading && <p>Загрузка...</p>}
       {error && <p className="error-text">{error}</p>}

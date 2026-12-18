@@ -12,6 +12,8 @@ import {
   getRegionSummary,
   setBatchActive,
   setBatchBranches,
+  postponeContact,
+  searchOwnContacts,
   setCallWindowsEnabled,
   claimContact,
   claimNext,
@@ -191,7 +193,7 @@ export async function claimNextHandler(req: Request, res: Response) {
 }
 
 const outcomeSchema = z.object({
-  status: z.enum(["NOT_REACHED", "DECLINED", "CALLBACK", "ANSWERING_MACHINE", "NOT_PUSHED", "SKIP_ON_CODE"]),
+  status: z.enum(["NOT_REACHED", "DECLINED", "CALLBACK", "ANSWERING_MACHINE", "NOT_PUSHED", "SKIP_ON_CODE", "LEP", "SKIP_IMMEDIATE", "OPER"]),
   resultNote: z.string().nullable().optional(),
   callbackAt: z.string().datetime().optional(),
 });
@@ -323,6 +325,9 @@ export async function getContactStatsHandler(req: Request, res: Response) {
       answeringMachine: 0,
       notPushed: 0,
       skipOnCode: 0,
+      lep: 0,
+      skipImmediate: 0,
+      oper: 0,
       handled: 0,
       byManager: [],
     });
@@ -388,4 +393,19 @@ export async function setBatchBranchesHandler(req: Request, res: Response) {
       : res.status(400).json({ error: "База должна быть доступна хотя бы одному филиалу" });
   }
   res.json({ ok: true });
+}
+
+export async function postponeContactHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
+  const { count } = await postponeContact(Number(req.params.id), branchId, req.user!.id);
+  if (count === 0) return res.status(404).json({ error: "Контакт не найден" });
+  res.json({ ok: true });
+}
+
+export async function searchContactsHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.json({ contacts: [] });
+  const query = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+  res.json({ contacts: await searchOwnContacts(branchId, req.user!.id, query) });
 }

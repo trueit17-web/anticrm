@@ -8,6 +8,7 @@ import { formatMoney } from "../lib/money";
 import { normalizeAddress } from "../lib/formatAddress";
 import { IconPhone, IconX } from "./icons";
 import { CopyButton } from "./CopyButton";
+import { POSTPONED_EVENT } from "./PostponedContacts";
 
 // "Звонить!" — grabs the next contact off the shared queue and shows it as
 // a single-contact card instead of sending the manager to the queue list.
@@ -241,6 +242,22 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Не удалось сохранить перезвон");
     } finally {
+      setSubmitting(false);
+    }
+  }
+
+  // «Отложить»: the card folds into a tile on the side (PostponedContacts) and
+  // «Звонить!» moves on to other numbers meanwhile.
+  async function handlePostpone() {
+    if (!contact) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await api.post(`/contacts/${contact.id}/postpone`);
+      window.dispatchEvent(new CustomEvent(POSTPONED_EVENT));
+      onClose();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Не удалось отложить");
       setSubmitting(false);
     }
   }
@@ -480,9 +497,23 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
                 <button type="button" className="secondary" onClick={() => handleOutcome("SKIP_ON_CODE")} disabled={submitting}>
                   Скип на коде
                 </button>
+                <button type="button" className="secondary" onClick={() => handleOutcome("LEP")} disabled={submitting}>
+                  ЛЭП
+                </button>
+                <button type="button" className="secondary" onClick={() => handleOutcome("SKIP_IMMEDIATE")} disabled={submitting}>
+                  Скип сразу
+                </button>
+                <button type="button" className="secondary" onClick={() => handleOutcome("OPER")} disabled={submitting}>
+                  Опер
+                </button>
                 <button type="button" className="secondary" onClick={() => setShowCallback((v) => !v)} disabled={submitting}>
                   Перезвонить
                 </button>
+                {(contact.status === "IN_PROGRESS" || contact.status === "CALLBACK") && (
+                  <button type="button" className="secondary" onClick={handlePostpone} disabled={submitting}>
+                    Отложить
+                  </button>
+                )}
               </div>
               <button type="button" className="btn-save call-card-transfer" onClick={handleToTrubki} disabled={submitting}>
                 {submitting ? "..." : "Передать"}

@@ -230,8 +230,32 @@ export async function listQueue(branchId: number, _userId: number) {
 // (reminder → "open card"). Read-only: the claim and status stay as they are.
 export function getOwnContact(id: number, branchId: number, userId: number) {
   return prisma.contact.findFirst({
-    where: { id, branchId, claimedById: userId, status: { in: [ContactStatus.IN_PROGRESS, ContactStatus.CALLBACK] } },
+    where: { id, branchId, claimedById: userId, status: { notIn: [ContactStatus.NEW, ContactStatus.REACHED] } },
     include: contactInclude,
+  });
+}
+
+// «Отложить»: only an unfinished contact can be put aside.
+export function postponeContact(id: number, branchId: number, userId: number) {
+  return prisma.contact.updateMany({
+    where: { id, branchId, claimedById: userId, status: { in: [ContactStatus.IN_PROGRESS, ContactStatus.CALLBACK] } },
+    data: { postponedAt: new Date() },
+  });
+}
+
+// «Мои номера»: what this manager has called, by number or name. An empty
+// query lists the latest ones.
+export function searchOwnContacts(branchId: number, userId: number, query: string) {
+  let digits = query.replace(/\D/g, "");
+  if (digits.length >= 4 && digits.startsWith("8")) digits = `7${digits.slice(1)}`;
+  const match: Prisma.ContactWhereInput[] = [];
+  if (query) match.push({ fullName: { contains: query, mode: "insensitive" } });
+  if (digits.length >= 3) match.push({ phone: { contains: digits } }, { extraInfo: { contains: digits } });
+  return prisma.contact.findMany({
+    where: { branchId, claimedById: userId, status: { not: ContactStatus.NEW }, ...(match.length ? { OR: match } : {}) },
+    include: contactInclude,
+    orderBy: { claimedAt: "desc" },
+    take: 30,
   });
 }
 
@@ -321,6 +345,7 @@ export async function claimNext(branchId: number, userId: number, client: string
       where: {
         branchId,
         claimedById: userId,
+        postponedAt: null,
         AND: client
           ? [{ OR: [{ claimedClient: client }, { claimedClient: null }, { claimedAt: { lt: new Date(Date.now() - ABANDONED_CLAIM_MS) } }] }]
           : [],
@@ -396,7 +421,16 @@ const OUTCOME_STATUSES: ContactStatus[] = [
   ContactStatus.ANSWERING_MACHINE,
   ContactStatus.NOT_PUSHED,
   ContactStatus.SKIP_ON_CODE,
+  ContactStatus.LEP,
+  ContactStatus.SKIP_IMMEDIATE,
+  ContactStatus.OPER,
 ];
+
+// A result can be set, or changed later from «Мои номера», on anything the
+// manager has taken — except a contact that already became a trubka.
+function canRecordResult(status: ContactStatus): boolean {
+  return status !== ContactStatus.NEW && status !== ContactStatus.REACHED;
+}
 
 // Serializes concurrent setOutcome/convertToAppeal calls on the same
 // contact: without this, two nearly-simultaneous requests (e.g. a double
@@ -430,13 +464,13 @@ export async function setOutcome(
       : { id, branchId, claimedById: userId };
     const contact = await tx.contact.findFirst({ where });
     if (!contact) return { error: "not_found" as const };
-    if (contact.status !== ContactStatus.IN_PROGRESS && contact.status !== ContactStatus.CALLBACK) {
+    if (!canRecordResult(contact.status)) {
       return { error: "already_finished" as const };
     }
 
     const updated = await tx.contact.update({
       where: { id },
-      data: { status, resultNote, callbackAt: status === ContactStatus.CALLBACK ? callbackAt : null },
+      data: { status, resultNote, callbackAt: status === ContactStatus.CALLBACK ? callbackAt : null, postponedAt: null },
       include: contactInclude,
     });
     return { contact: updated };
@@ -470,6 +504,7 @@ export async function releaseContact(id: number, branchId: number, userId: numbe
         claimedClient: null,
         claimedAt: null,
         callbackAt: null,
+        postponedAt: null,
       },
       include: contactInclude,
     });
@@ -491,6 +526,9 @@ export interface ContactManagerStat {
   answeringMachine: number;
   notPushed: number;
   skipOnCode: number;
+  lep: number;
+  skipImmediate: number;
+  oper: number;
   // Every contact this manager took into work during the period, including
   // ones still IN_PROGRESS — sum of all dispositions plus in-progress.
   total: number;
@@ -512,6 +550,9 @@ export interface ContactRangeStats {
   answeringMachine: number;
   notPushed: number;
   skipOnCode: number;
+  lep: number;
+  skipImmediate: number;
+  oper: number;
   // Contacts with a final disposition (everything except NEW/IN_PROGRESS/
   // CALLBACK, which aren't "done"). Denominator of the conversion rate.
   handled: number;
@@ -550,6 +591,9 @@ export async function getContactStatsForRange(
   const answeringMachine = rangeCount(ContactStatus.ANSWERING_MACHINE);
   const notPushed = rangeCount(ContactStatus.NOT_PUSHED);
   const skipOnCode = rangeCount(ContactStatus.SKIP_ON_CODE);
+  const lep = rangeCount(ContactStatus.LEP);
+  const skipImmediate = rangeCount(ContactStatus.SKIP_IMMEDIATE);
+  const oper = rangeCount(ContactStatus.OPER);
 
   const liveCount = (s: ContactStatus) => liveGroups.find((g) => g.status === s)?._count._all ?? 0;
   const queueTotal = liveGroups.reduce((sum, g) => sum + g._count._all, 0);
@@ -582,6 +626,9 @@ export async function getContactStatsForRange(
         answeringMachine: 0,
         notPushed: 0,
         skipOnCode: 0,
+        lep: 0,
+        skipImmediate: 0,
+        oper: 0,
         total: 0,
       };
     const c = g._count._all;
@@ -592,6 +639,9 @@ export async function getContactStatsForRange(
     else if (g.status === ContactStatus.ANSWERING_MACHINE) stat.answeringMachine += c;
     else if (g.status === ContactStatus.NOT_PUSHED) stat.notPushed += c;
     else if (g.status === ContactStatus.SKIP_ON_CODE) stat.skipOnCode += c;
+    else if (g.status === ContactStatus.LEP) stat.lep += c;
+    else if (g.status === ContactStatus.SKIP_IMMEDIATE) stat.skipImmediate += c;
+    else if (g.status === ContactStatus.OPER) stat.oper += c;
     // IN_PROGRESS contacts claimed in the period count toward `total` only.
     stat.total += c;
     statByManager.set(g.claimedById, stat);
@@ -612,7 +662,10 @@ export async function getContactStatsForRange(
     answeringMachine,
     notPushed,
     skipOnCode,
-    handled: reached + notReached + declined + answeringMachine + notPushed + skipOnCode,
+    lep,
+    skipImmediate,
+    oper,
+    handled: reached + notReached + declined + answeringMachine + notPushed + skipOnCode + lep + skipImmediate + oper,
     byManager,
   };
 }
@@ -638,7 +691,7 @@ export async function convertToAppeal(
       : { id, branchId, claimedById: userId };
     const contact = await tx.contact.findFirst({ where });
     if (!contact) return { error: "not_found" as const };
-    if (contact.status !== ContactStatus.IN_PROGRESS && contact.status !== ContactStatus.CALLBACK) {
+    if (!canRecordResult(contact.status)) {
       return { error: "already_finished" as const };
     }
 
@@ -668,6 +721,7 @@ export async function convertToAppeal(
       data: {
         status: ContactStatus.REACHED,
         callbackAt: null,
+        postponedAt: null,
         appealId: appeal.id,
         extraInfo: appendDadataInfo(contact.extraInfo, orgName, managerName),
       },

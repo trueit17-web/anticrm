@@ -582,6 +582,9 @@ function ConversionBar({ stats }: { stats: ContactRangeStats }) {
     { key: "answeringMachine", label: "АО", value: stats.answeringMachine },
     { key: "notPushed", label: "Недожал", value: stats.notPushed },
     { key: "skipOnCode", label: "Скип на коде", value: stats.skipOnCode },
+    { key: "lep", label: "ЛЭП", value: stats.lep },
+    { key: "skipImmediate", label: "Скип сразу", value: stats.skipImmediate },
+    { key: "oper", label: "Опер", value: stats.oper },
   ] as const;
 
   const total = segments.reduce((sum, s) => sum + s.value, 0);
@@ -631,13 +634,16 @@ function ManagerCallTable({ rows }: { rows: ContactManagerStat[] }) {
     <div className="table-scroll">
       <table className="appeals-table stats-manager-table">
         <colgroup>
-          <col style={{ width: "28%" }} />
-          <col style={{ width: "12%" }} />
-          <col style={{ width: "12%" }} />
-          <col style={{ width: "12%" }} />
-          <col style={{ width: "12%" }} />
-          <col style={{ width: "12%" }} />
-          <col style={{ width: "12%" }} />
+          <col style={{ width: "19%" }} />
+          <col style={{ width: "9%" }} />
+          <col style={{ width: "9%" }} />
+          <col style={{ width: "9%" }} />
+          <col style={{ width: "9%" }} />
+          <col style={{ width: "9%" }} />
+          <col style={{ width: "9%" }} />
+          <col style={{ width: "9%" }} />
+          <col style={{ width: "9%" }} />
+          <col style={{ width: "9%" }} />
         </colgroup>
         <thead>
           <tr>
@@ -647,6 +653,9 @@ function ManagerCallTable({ rows }: { rows: ContactManagerStat[] }) {
             <th className="col-num">АО</th>
             <th className="col-num" title="Недожал">Недож.</th>
             <th className="col-num" title="Скип на коде">Скип</th>
+            <th className="col-num">ЛЭП</th>
+            <th className="col-num">Скип сразу</th>
+            <th className="col-num">Опер</th>
             <th className="col-num" title="Всего взято в работу за период">Всего</th>
           </tr>
         </thead>
@@ -661,6 +670,9 @@ function ManagerCallTable({ rows }: { rows: ContactManagerStat[] }) {
               <td className="col-num">{r.answeringMachine || "—"}</td>
               <td className="col-num">{r.notPushed || "—"}</td>
               <td className="col-num">{r.skipOnCode || "—"}</td>
+              <td className="col-num">{r.lep || "—"}</td>
+              <td className="col-num">{r.skipImmediate || "—"}</td>
+              <td className="col-num">{r.oper || "—"}</td>
               <td className="col-num stat-total">{r.total}</td>
             </tr>
           ))}
@@ -831,6 +843,9 @@ function CallStatsSection({ stats }: { stats: ContactRangeStats }) {
         <Kpi value={stats.answeringMachine} label="АО" sub="автоответчик" accent="muted" />
         <Kpi value={stats.notPushed} label="недожал" sub="за период" accent="muted" />
         <Kpi value={stats.skipOnCode} label="скип на коде" sub="за период" accent="muted" />
+        <Kpi value={stats.lep} label="ЛЭП" sub="за период" accent="muted" />
+        <Kpi value={stats.skipImmediate} label="скип сразу" sub="за период" accent="muted" />
+        <Kpi value={stats.oper} label="опер" sub="за период" accent="muted" />
         <Kpi value={stats.queueTotal} label="всего в базе" sub="контактов филиала" accent="gold" />
       </div>
 

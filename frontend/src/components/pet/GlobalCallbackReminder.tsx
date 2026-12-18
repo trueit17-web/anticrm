@@ -4,6 +4,7 @@ import { api, getActiveBranchId } from "../../api/client";
 import { Branch, PetConfig, PetProfile } from "../../types";
 import { CallCardModal } from "../CallCardModal";
 import { CallbackReminder } from "./CallbackReminder";
+import { PostponedContacts } from "../PostponedContacts";
 
 // Look of the reminder pet until /pet/config has loaded.
 const DEFAULT_REMINDER_PROFILE: PetProfile = {
@@ -64,6 +65,7 @@ export function GlobalCallbackReminder() {
         hidden={pageCardOpen || resumeId !== null}
         onOpen={(id) => setResumeId(id)}
       />
+      <PostponedContacts hidden={pageCardOpen || resumeId !== null} onOpen={(id) => setResumeId(id)} />
       {resumeId !== null && (
         <CallCardModal key={resumeId} resumeContactId={resumeId} onClose={() => setResumeId(null)} />
       )}

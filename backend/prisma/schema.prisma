@@ -44,6 +44,9 @@ enum ContactStatus {
   ANSWERING_MACHINE // АО — автоответчик
   NOT_PUSHED // Недожал — не довёл до результата
   SKIP_ON_CODE // Скип на коде — сорвался на этапе кода
+  LEP // ЛЭП
+  SKIP_IMMEDIATE // Скип сразу
+  OPER // Опер
 }
 
 model Branch {
@@ -530,6 +533,8 @@ model Contact {
   // Which browser took it (X-Client-Id): one account in two browsers works
   // two separate contacts.
   claimedClient String?
+  // «Отложить»: kept by the manager as a tile, not handed out again by «Звонить!».
+  postponedAt   DateTime?
 
   resultNote String?
   // When a CALLBACK contact is due for a repeat call (the manager's reminder).
