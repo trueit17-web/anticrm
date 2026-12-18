@@ -285,7 +285,7 @@ export function CallCardModal({ onClose }: { onClose: () => void }) {
                       )}
                       {address && (
                         <div>
-                          <strong>Адрес: </strong>
+                          <strong>Адрес клиента: </strong>
                           <strong className="call-card-address">{address}</strong>
                         </div>
                       )}

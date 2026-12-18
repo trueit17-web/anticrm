@@ -142,6 +142,8 @@ function txtRecordToContact(fields: TxtField[]): ParsedContact | null {
     } else if (TXT_EXTRA_PHONE_LABELS.includes(labelLower)) {
       const phone = stripPhoneAnnotation(f.value);
       if (phone) phoneEntries.push({ value: phone, isMain: false });
+    } else if (["адрес", "адрес клиента", "address"].includes(labelLower)) {
+      extraParts.push(`Адрес клиента: ${f.value}`);
     } else {
       extraParts.push(`${f.label.trim()}: ${f.value}`);
     }
@@ -178,7 +180,7 @@ function txtRecordToContact(fields: TxtField[]): ParsedContact | null {
     seenDigits.add(digits);
     extraPhones.push(entry.value);
   }
-  if (extraPhones.length > 0) extraParts.push(`Доп номера: ${extraPhones.join(", ")}`);
+  if (extraPhones.length > 0) extraParts.push(`Дополнительные номера: ${extraPhones.join(", ")}`);
 
   const contact: ParsedContact = { phone: mainPhone };
   if (fullName) contact.fullName = fullName;

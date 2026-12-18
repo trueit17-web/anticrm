@@ -86,13 +86,13 @@ function ContactExtraInfo({ extraInfo }: { extraInfo: string }) {
         )}
         {extraPhones.length > 0 && (
           <div>
-            <strong>Доп. номера: </strong>
+            <strong>Дополнительные номера: </strong>
             {extraPhones.join(", ")}
           </div>
         )}
         {address && (
           <div>
-            <strong>Адрес: </strong>
+            <strong>Адрес клиента: </strong>
             {address}
           </div>
         )}
