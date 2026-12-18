@@ -5,6 +5,7 @@ import { detectMobileOperator } from "../lib/mobileOperator";
 import { DEPOSIT_LABELS, fullNameIncludesBirthDate, parseExtraInfo, REGION_LABELS } from "../lib/contactExtraInfo";
 import { regionLocalTime } from "../lib/regionTime";
 import { formatMoney } from "../lib/money";
+import { formatAddress } from "../lib/formatAddress";
 import { IconPhone, IconX } from "./icons";
 
 // "Звонить!" — grabs the next contact off the shared queue and shows it as
@@ -321,7 +322,9 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
                       {address && (
                         <div>
                           <strong>Адрес клиента: </strong>
-                          <strong className="call-card-address">{address}</strong>
+                          <strong className="call-card-address" title={address}>
+                            {formatAddress(address)}
+                          </strong>
                         </div>
                       )}
                       {address && (
