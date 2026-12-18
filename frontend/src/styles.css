@@ -3911,3 +3911,18 @@ body.col-resizing .col-resizer::after {
 .callback-picker input[type="datetime-local"] {
   width: auto;
 }
+
+.region-summary-group {
+  cursor: pointer;
+}
+.region-summary-name {
+  padding-left: 28px;
+}
+.region-open {
+  color: var(--success, #16a34a);
+  font-weight: 600;
+}
+.region-closed {
+  color: #b45309;
+  font-weight: 600;
+}

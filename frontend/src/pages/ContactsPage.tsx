@@ -1,8 +1,8 @@
-import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, Fragment, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { api, ApiError, getActiveBranchId } from "../api/client";
-import { Branch, Contact, ContactBatch, PetConfig, SocialFundOffice } from "../types";
+import { Branch, Contact, ContactBatch, PetConfig, RegionSummaryGroup, SocialFundOffice } from "../types";
 import { parseExtraInfo } from "../lib/contactExtraInfo";
 import { formatMoney } from "../lib/money";
 import { BranchSwitcher } from "../components/BranchSwitcher";
@@ -72,7 +72,8 @@ function UploadSection({ onUploaded }: { onUploaded: () => void }) {
         «-----». Номера приводятся к единому виду (+7…); повторы внутри файла и номера, уже
         имеющиеся в базе филиала, повторно не добавляются. База общая для всех менеджеров
         филиала; первая загруженная становится активной, остальные включаются кнопкой
-        «Активировать» в списке баз.
+        «Активировать» в списке баз (активных может быть несколько). Регион берётся из колонки
+        «Регион», а если её нет — определяется по адресу.
       </p>
       <form className="inline-form" onSubmit={handleUpload}>
         <input type="file" accept=".csv,.xlsx,.txt" onChange={handleFileChange} />
@@ -97,13 +98,26 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
   onDeleted: () => void;
 }) {
   const [activatingId, setActivatingId] = useState<number | null>(null);
+  const [exportingId, setExportingId] = useState<number | null>(null);
+
+  async function handleExport(b: ContactBatch) {
+    setExportingId(b.id);
+    setActivateError(null);
+    try {
+      await api.download(`/contacts/batches/${b.id}/export`, `${b.fileName.replace(/\.[^.]+$/, "")}_ндз_и_не_взятые.xlsx`);
+    } catch (err) {
+      setActivateError(err instanceof ApiError ? err.message : "Не удалось выгрузить");
+    } finally {
+      setExportingId(null);
+    }
+  }
   const [activateError, setActivateError] = useState<string | null>(null);
 
-  async function handleActivate(id: number) {
+  async function handleActivate(id: number, active: boolean) {
     setActivatingId(id);
     setActivateError(null);
     try {
-      await api.post(`/contacts/batches/${id}/activate`);
+      await api.patch(`/contacts/batches/${id}/active`, { active });
       onDeleted();
     } catch (err) {
       setActivateError(err instanceof ApiError ? err.message : "Не удалось активировать базу");
@@ -144,7 +158,7 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
   return (
     <section className="admin-field-card fit-content">
       <h2>Загруженные базы{activeBatches.length > 0 ? ` (${activeBatches.length})` : ""}</h2>
-      <p className="muted">В работе (очередь на прозвон) — только активная база.</p>
+      <p className="muted">В очередь на прозвон попадают контакты активных баз (можно включить несколько), и только когда у региона контакта открыто окно обзвона.</p>
       {activateError && <p className="error-text">{activateError}</p>}
       {deleteInfo && <p className="muted">{deleteInfo}</p>}
       {loading && <p className="muted">Загрузка...</p>}
@@ -197,11 +211,12 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
                     </span>
                   ) : (
                     <span className="admin-option-actions">
-                    {!b.isActive && (
-                      <button className="secondary" disabled={activatingId === b.id} onClick={() => handleActivate(b.id)}>
-                        {activatingId === b.id ? "..." : "Активировать"}
-                      </button>
-                    )}
+                    <button className="secondary" disabled={activatingId === b.id} onClick={() => handleActivate(b.id, !b.isActive)}>
+                      {activatingId === b.id ? "..." : b.isActive ? "Снять с обзвона" : "Активировать"}
+                    </button>
+                    <button className="secondary" disabled={exportingId === b.id} onClick={() => handleExport(b)} title="Excel: НДЗ и не взятые в работу">
+                      {exportingId === b.id ? "..." : "Выгрузить НДЗ"}
+                    </button>
                     <button
                       className="delete-x"
                       title="Удалить базу"
@@ -235,11 +250,90 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
                       {b.counts.NOT_REACHED ?? 0}, отказ: {b.counts.DECLINED ?? 0}
                     </span>
                   </span>
+                  <button className="secondary" disabled={exportingId === b.id} onClick={() => handleExport(b)}>
+                    {exportingId === b.id ? "..." : "Выгрузить НДЗ"}
+                  </button>
                 </li>
               ))}
             </ul>
           )}
         </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Region / call-window summary
+// ---------------------------------------------------------------------------
+
+function RegionSummarySection({ reloadKey }: { reloadKey: unknown }) {
+  const [groups, setGroups] = useState<RegionSummaryGroup[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    api
+      .get<{ groups: RegionSummaryGroup[] }>("/contacts/region-summary")
+      .then((res) => setGroups(res.groups))
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Не удалось загрузить сводку"));
+  }, [reloadKey]);
+
+  function toggle(g: string) {
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(g)) next.delete(g);
+      else next.add(g);
+      return next;
+    });
+  }
+
+  const total = groups.reduce((sum, g) => sum + g.total, 0);
+  return (
+    <section className="admin-field-card fit-content">
+      <h2>Контакты по регионам и времени обзвона</h2>
+      <p className="muted">
+        Только контакты, ещё не взятые в работу. Время — киевское (как у ТФ). Всего: {total}.
+      </p>
+      {error && <p className="error-text">{error}</p>}
+      {groups.length > 0 && (
+        <table className="appeals-table table-auto region-summary">
+          <thead>
+            <tr>
+              <th>Регион</th>
+              <th className="col-num">Всего</th>
+              <th className="col-num">В активных базах</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((g) => (
+              <Fragment key={g.group}>
+                <tr className="region-summary-group" onClick={() => toggle(g.group)}>
+                  <td>
+                    {open.has(g.group) ? "▾" : "▸"} <strong>{g.label}</strong>
+                    <br />
+                    <span className="muted">
+                      {g.windowText} ·{" "}
+                      <span className={g.openNow ? "region-open" : "region-closed"}>
+                        {g.openNow ? "окно открыто" : "окно закрыто"}
+                      </span>
+                    </span>
+                  </td>
+                  <td className="col-num">{g.total}</td>
+                  <td className="col-num">{g.inActive}</td>
+                </tr>
+                {open.has(g.group) &&
+                  g.regions.map((r) => (
+                    <tr key={g.group + r.region}>
+                      <td className="region-summary-name">{r.region}</td>
+                      <td className="col-num">{r.total}</td>
+                      <td className="col-num">{r.inActive}</td>
+                    </tr>
+                  ))}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
       )}
     </section>
   );
@@ -805,6 +899,7 @@ export function ContactsPage() {
                   error={batchesError}
                   onDeleted={handleClaimedOrChanged}
                 />
+                <RegionSummarySection reloadKey={batches} />
               </div>
               <div className="contacts-col-queue">
                 <QueueSection queue={queue} loading={queueLoading} error={queueError} onClaimed={handleClaimedOrChanged} />

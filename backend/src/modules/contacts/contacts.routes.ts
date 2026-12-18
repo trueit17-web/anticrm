@@ -6,7 +6,9 @@ import { contactsUpload } from "../../middleware/contactsUpload";
 import { resolveBranchId } from "../../utils/branchScope";
 import { isContactsEnabled } from "../branches/branches.service";
 import {
-  activateBatchHandler,
+  exportBatchHandler,
+  regionSummaryHandler,
+  setBatchActiveHandler,
   claimContactHandler,
   claimNextHandler,
   convertToAppealHandler,
@@ -60,11 +62,17 @@ contactsRouter.post(
   asyncHandler(uploadBatchHandler)
 );
 contactsRouter.get("/batches", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(listBatchesHandler));
-contactsRouter.post(
-  "/batches/:id/activate",
+contactsRouter.patch(
+  "/batches/:id/active",
   requireRole(Role.ADMIN, Role.SUPERADMIN),
-  asyncHandler(activateBatchHandler)
+  asyncHandler(setBatchActiveHandler)
 );
+contactsRouter.get(
+  "/batches/:id/export",
+  requireRole(Role.ADMIN, Role.SUPERADMIN),
+  asyncHandler(exportBatchHandler)
+);
+contactsRouter.get("/region-summary", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(regionSummaryHandler));
 contactsRouter.delete(
   "/batches/:id",
   requireRole(Role.ADMIN, Role.SUPERADMIN),

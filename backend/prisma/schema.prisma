@@ -508,6 +508,10 @@ model Contact {
   // into a single "Label: value; Label: value" string — shown to the
   // manager as "Доп. инфа" on the call card.
   extraInfo String?
+  // Region parsed from extraInfo and the call-time group derived from it
+  // (see utils/callWindows.ts). timeGroup null = not computed yet (backfilled).
+  region    String?
+  timeGroup String?
 
   status ContactStatus @default(NEW)
 
@@ -526,6 +530,7 @@ model Contact {
   updatedAt DateTime @updatedAt
 
   @@index([branchId, status])
+  @@index([branchId, status, timeGroup])
   @@index([batchId])
   @@index([claimedById])
 }

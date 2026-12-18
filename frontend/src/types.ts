@@ -373,6 +373,16 @@ export interface ContactBatch {
   counts: Partial<Record<ContactStatus, number>>;
 }
 
+export interface RegionSummaryGroup {
+  group: "SIBERIA" | "URAL" | "EUROPE" | "OTHER";
+  label: string;
+  windowText: string;
+  openNow: boolean;
+  total: number;
+  inActive: number;
+  regions: { region: string; total: number; inActive: number }[];
+}
+
 export interface ContactManagerStat {
   userId: number;
   fullName: string;

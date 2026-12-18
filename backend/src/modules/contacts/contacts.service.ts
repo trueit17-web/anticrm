@@ -4,6 +4,8 @@ import { createAppeal } from "../appeals/appeals.service";
 import { getDefaultOptionValue } from "../select-options/select-options.service";
 import { ParsedContact } from "../../utils/parseContactsFile";
 import { normalizeJsDateString } from "../../utils/normalizeDate";
+import { CALL_WINDOWS, isGroupOpen, openGroups, resolveRegion, timeGroupForRegion, TimeGroup } from "../../utils/callWindows";
+import ExcelJS from "exceljs";
 import { normalizePhone } from "../../utils/normalizePhone";
 
 const batchInclude = {
@@ -75,13 +77,18 @@ export async function createBatch(
     data: { branchId, uploadedById, fileName, totalCount: added, isActive: !hasActive },
   });
   await prisma.contact.createMany({
-    data: toInsert.map((r) => ({
-      branchId,
-      batchId: batch.id,
-      phone: r.phone,
-      fullName: r.fullName ?? null,
-      extraInfo: r.extraInfo ?? null,
-    })),
+    data: toInsert.map((r) => {
+      const { region, group } = resolveRegion(r.extraInfo);
+      return {
+        branchId,
+        batchId: batch.id,
+        phone: r.phone,
+        fullName: r.fullName ?? null,
+        extraInfo: r.extraInfo ?? null,
+        region,
+        timeGroup: group,
+      };
+    }),
   });
 
   const withUploader = await prisma.contactBatch.findUnique({ where: { id: batch.id }, include: batchInclude });
@@ -155,20 +162,25 @@ export async function deleteBatch(id: number, branchId: number): Promise<DeleteB
 // swaps what the whole branch calls through; contacts already claimed from
 // the previous batch stay with their managers until resolved.
 function visibleQueueWhere(branchId: number, _userId?: number): Prisma.ContactWhereInput {
-  return { branchId, status: ContactStatus.NEW, batch: { isActive: true } };
+  return {
+    branchId,
+    status: ContactStatus.NEW,
+    batch: { isActive: true },
+    // Only contacts whose region's call window is open right now (null =
+    // not classified yet, treated as unrestricted).
+    OR: [{ timeGroup: { in: openGroups() } }, { timeGroup: null }],
+  };
 }
 
-export type ActivateBatchResult = { ok: true } | { ok: false; error: "not_found" | "archived" };
+export type SetBatchActiveResult = { ok: true } | { ok: false; error: "not_found" | "archived" };
 
-export async function activateBatch(id: number, branchId: number): Promise<ActivateBatchResult> {
-  return prisma.$transaction(async (tx) => {
-    const batch = await tx.contactBatch.findFirst({ where: { id, branchId }, select: { id: true, archivedAt: true } });
-    if (!batch) return { ok: false, error: "not_found" };
-    if (batch.archivedAt) return { ok: false, error: "archived" };
-    await tx.contactBatch.updateMany({ where: { branchId, isActive: true, id: { not: id } }, data: { isActive: false } });
-    await tx.contactBatch.update({ where: { id }, data: { isActive: true } });
-    return { ok: true };
-  });
+// Several bases can be active at once — each is switched on/off on its own.
+export async function setBatchActive(id: number, branchId: number, active: boolean): Promise<SetBatchActiveResult> {
+  const batch = await prisma.contactBatch.findFirst({ where: { id, branchId }, select: { id: true, archivedAt: true } });
+  if (!batch) return { ok: false, error: "not_found" };
+  if (batch.archivedAt && active) return { ok: false, error: "archived" };
+  await prisma.contactBatch.update({ where: { id }, data: { isActive: active } });
+  return { ok: true };
 }
 
 // The page groups the whole queue by organization ИНН client-side, so it
@@ -590,4 +602,121 @@ export async function convertToAppeal(
 
     return { contact: updated, appeal };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Region / call-window summary for the "Базы" page
+// ---------------------------------------------------------------------------
+
+export async function getRegionSummary(branchId: number) {
+  // Contacts still waiting in the queue (NEW) across all non-archived bases,
+  // split by whether their base is currently active.
+  const groups = await prisma.contact.groupBy({
+    by: ["region", "timeGroup", "batchId"],
+    where: { branchId, status: ContactStatus.NEW, batch: { archivedAt: null } },
+    _count: { _all: true },
+  });
+  const batches = await prisma.contactBatch.findMany({ where: { branchId, archivedAt: null }, select: { id: true, isActive: true } });
+  const activeIds = new Set(batches.filter((b) => b.isActive).map((b) => b.id));
+
+  type Row = { region: string; total: number; inActive: number };
+  const byGroup = new Map<TimeGroup, Map<string, Row>>();
+  for (const g of groups) {
+    const group = (g.timeGroup ?? timeGroupForRegion(g.region)) as TimeGroup;
+    const regionName = g.region?.trim() ? g.region.trim() : "Не указан";
+    const key = regionName.toLowerCase();
+    const rows = byGroup.get(group) ?? new Map<string, Row>();
+    const row = rows.get(key) ?? { region: regionName, total: 0, inActive: 0 };
+    row.total += g._count._all;
+    if (activeIds.has(g.batchId)) row.inActive += g._count._all;
+    rows.set(key, row);
+    byGroup.set(group, rows);
+  }
+
+  return {
+    groups: CALL_WINDOWS.map((w) => {
+      const rows = [...(byGroup.get(w.group)?.values() ?? [])].sort((a, b) => b.total - a.total);
+      return {
+        group: w.group,
+        label: w.label,
+        windowText: w.windowText,
+        openNow: isGroupOpen(w.group),
+        total: rows.reduce((sum, r) => sum + r.total, 0),
+        inActive: rows.reduce((sum, r) => sum + r.inActive, 0),
+        regions: rows,
+      };
+    }),
+  };
+}
+
+// Fills region/timeGroup for contacts uploaded before the call-window
+// feature existed. Runs once at server start; a contact always ends up with
+// a non-null timeGroup, so repeated runs find nothing left to do.
+export async function backfillContactTimeGroups() {
+  for (;;) {
+    const rows = await prisma.contact.findMany({
+      where: { timeGroup: null },
+      select: { id: true, extraInfo: true },
+      take: 500,
+    });
+    if (rows.length === 0) return;
+    await prisma.$transaction(
+      rows.map((r) => {
+        const { region, group } = resolveRegion(r.extraInfo);
+        return prisma.contact.update({ where: { id: r.id }, data: { region, timeGroup: group } });
+      })
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Excel export of a base: contacts not yet taken into work + НДЗ
+// ---------------------------------------------------------------------------
+
+function splitExtraInfo(extraInfo: string | null): { label: string; value: string }[] {
+  if (!extraInfo) return [];
+  return extraInfo
+    .split(";")
+    .map((part) => {
+      const sep = part.indexOf(":");
+      if (sep === -1) return { label: "Доп. инфа", value: part.trim() };
+      return { label: part.slice(0, sep).trim(), value: part.slice(sep + 1).trim() };
+    })
+    .filter((f) => f.value);
+}
+
+// Same shape as an upload (Телефон, Имя, then one column per extra field), so
+// the file can be loaded back as a new base; "Статус" is an extra last column.
+export async function exportBatchWorkbook(id: number, branchId: number) {
+  const batch = await prisma.contactBatch.findFirst({ where: { id, branchId }, select: { id: true, fileName: true } });
+  if (!batch) return null;
+
+  const contacts = await prisma.contact.findMany({
+    where: { batchId: id, status: { in: [ContactStatus.NEW, ContactStatus.NOT_REACHED] } },
+    orderBy: { id: "asc" },
+  });
+
+  const labels: string[] = [];
+  const parsed = contacts.map((c) => {
+    const fields = splitExtraInfo(c.extraInfo);
+    for (const f of fields) if (!labels.includes(f.label)) labels.push(f.label);
+    return fields;
+  });
+
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("НДЗ и не взятые");
+  sheet.addRow(["Телефон", "Имя", ...labels, "Статус"]);
+  sheet.getRow(1).font = { bold: true };
+  contacts.forEach((c, i) => {
+    const byLabel = new Map(parsed[i].map((f) => [f.label, f.value]));
+    sheet.addRow([
+      c.phone,
+      c.fullName ?? "",
+      ...labels.map((l) => byLabel.get(l) ?? ""),
+      c.status === ContactStatus.NEW ? "Не взят в работу" : "НДЗ",
+    ]);
+  });
+  sheet.columns.forEach((col) => (col.width = 22));
+
+  return { workbook, fileName: batch.fileName, count: contacts.length };
 }

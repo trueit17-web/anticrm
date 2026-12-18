@@ -6,7 +6,9 @@ import { parseContactsFile } from "../../utils/parseContactsFile";
 import { lookupOrganizationByInn } from "../../utils/dadataLookup";
 import { getDadataApiKey } from "../branches/branches.service";
 import {
-  activateBatch,
+  exportBatchWorkbook,
+  getRegionSummary,
+  setBatchActive,
   claimContact,
   claimNext,
   convertToAppeal,
@@ -86,17 +88,41 @@ export async function deleteBatchHandler(req: Request, res: Response) {
   res.json({ archived: result.archived, removed: result.removed });
 }
 
-export async function activateBatchHandler(req: Request, res: Response) {
+const activeSchema = z.object({ active: z.boolean() });
+
+export async function setBatchActiveHandler(req: Request, res: Response) {
   const branchId = await resolveBranchId(req);
   if (branchId === null) {
     return res.status(400).json({ error: "Выберите филиал" });
   }
-  const result = await activateBatch(Number(req.params.id), branchId);
+  const parsed = activeSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
+  const result = await setBatchActive(Number(req.params.id), branchId, parsed.data.active);
   if (!result.ok) {
     if (result.error === "archived") return res.status(409).json({ error: "База в архиве — активировать её нельзя" });
     return res.status(404).json({ error: "База не найдена" });
   }
   res.status(204).send();
+}
+
+export async function regionSummaryHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.json({ groups: [] });
+  res.json(await getRegionSummary(branchId));
+}
+
+export async function exportBatchHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) {
+    return res.status(400).json({ error: "Выберите филиал" });
+  }
+  const result = await exportBatchWorkbook(Number(req.params.id), branchId);
+  if (!result) return res.status(404).json({ error: "База не найдена" });
+  const base = result.fileName.replace(/\.[^.]+$/, "");
+  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(`${base}_ндз_и_не_взятые.xlsx`)}`);
+  await result.workbook.xlsx.write(res);
+  res.end();
 }
 
 export async function listQueueHandler(req: Request, res: Response) {
