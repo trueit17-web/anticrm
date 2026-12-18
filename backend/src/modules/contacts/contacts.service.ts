@@ -649,23 +649,30 @@ export async function getRegionSummary(branchId: number) {
   };
 }
 
-// Fills region/timeGroup for contacts uploaded before the call-window
-// feature existed. Runs once at server start; a contact always ends up with
-// a non-null timeGroup, so repeated runs find nothing left to do.
+// Fills region/timeGroup for contacts that have none yet, and re-checks the
+// ones that fell into "OTHER" (so newly recognised region spellings are picked
+// up). Runs at server start; walks by id and only writes rows that change.
 export async function backfillContactTimeGroups() {
+  let lastId = 0;
   for (;;) {
     const rows = await prisma.contact.findMany({
-      where: { timeGroup: null },
-      select: { id: true, extraInfo: true },
+      where: { id: { gt: lastId }, OR: [{ timeGroup: null }, { timeGroup: "OTHER" }] },
+      select: { id: true, extraInfo: true, region: true, timeGroup: true },
+      orderBy: { id: "asc" },
       take: 500,
     });
     if (rows.length === 0) return;
-    await prisma.$transaction(
-      rows.map((r) => {
-        const { region, group } = resolveRegion(r.extraInfo);
-        return prisma.contact.update({ where: { id: r.id }, data: { region, timeGroup: group } });
-      })
-    );
+    lastId = rows[rows.length - 1].id;
+    const updates = rows
+      .map((r) => ({ r, next: resolveRegion(r.extraInfo) }))
+      .filter(({ r, next }) => r.timeGroup !== next.group || r.region !== next.region);
+    if (updates.length > 0) {
+      await prisma.$transaction(
+        updates.map(({ r, next }) =>
+          prisma.contact.update({ where: { id: r.id }, data: { region: next.region, timeGroup: next.group } })
+        )
+      );
+    }
   }
 }
 
