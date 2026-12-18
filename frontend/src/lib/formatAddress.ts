@@ -108,6 +108,12 @@ function preprocess(variant: string): string {
   // Excel turned "8/1" into the date "08.янв".
   t = t.replace(/(\d{1,2})\.(янв|фев|мар|апр|май|июн|июл|авг|сен|окт|ноя|дек)\.?/g, (_m, d, mon) => `${Number(d)}/${MONTHS[mon]}`);
   t = t.replace(/\sот\s+\d{1,2}[\s./]\d{1,2}[\s./]\d{2,4}.*$/, " ");
+  // Labels inside the cell; "район: дзержинск" often names the city itself.
+  t = t.replace(/(^|[\s,])адрес\s*:/g, "$1");
+  t = t.replace(/(^|[\s,])(?:р-н|район)\s*:\s*(?:г\.\s*)?([а-я-]+(?: [а-я-]+)?)(?=\s*(?:[,.]|$))/g, (m, sep, name) =>
+    ALL_CITIES.has(name) ? `${sep}г. ${name}` : m
+  );
+  t = t.replace(/(^|[\s,])(?:л|лен|ленинск)(?:\.\s*|\s+)комсомола/g, "$1ленинского комсомола");
   // Country / region codes around the postal index, then the index itself.
   t = t.replace(/(^|[\s,])643[\s,]+(?=\d{6})/g, "$1");
   t = t.replace(/(\d{6})[\s,]+74(?=[\s,])/g, "$1");
@@ -211,7 +217,12 @@ function findCity(text: string, inCell: Set<string>): { name: string; start: num
   return null;
 }
 
-function parseVariant(variant: string, cities: Set<string>): Parsed | null {
+// Streets whose type spellings usually leave out, by city.
+const KNOWN_STREET_TYPES: Record<string, string> = {
+  "дзержинск|ленинского комсомола": "пр-т",
+};
+
+function parseVariant(variant: string, cities: Set<string>, cityHint: string): Parsed | null {
   let text = preprocess(variant);
   if (!text || NOT_AN_ADDRESS.test(` ${text} `)) return null;
 
@@ -418,6 +429,11 @@ function parseVariant(variant: string, cities: Set<string>): Parsed | null {
     p.flat = numbers.shift()!;
   }
   if (p.flat === "0") p.flat = "";
+  if (!p.settlement && cityHint) {
+    p.settlement = cityHint;
+    p.settlementType = "г.";
+  }
+  p.streetType = KNOWN_STREET_TYPES[`${p.settlement}|${p.street}`] ?? p.streetType;
 
   if (/[a-z]/.test(p.street)) return null;
   if (!p.street && !p.house) return null;
@@ -458,11 +474,15 @@ function fitsInto(part: string[], full: string[]): boolean {
 
 const filled = (p: Parsed) => [p.settlement, p.street, p.house, p.flat, p.corpus].filter(Boolean).length;
 
-export function normalizeAddress(cell: string): NormalizedAddress {
+// `district` is the file's separate "Район" column: when it holds a city name,
+// it supplies the city an address leaves out.
+export function normalizeAddress(cell: string, district?: string | null): NormalizedAddress {
+  const hint = (district ?? "").toLowerCase().replace(/ё/g, "е").replace(/^\s*(?:г\.|г\s|город\s)\s*/, "").replace(/[\s.,]+$/, "").trim();
+  const cityHint = ALL_CITIES.has(hint) ? hint : "";
   const variants = cell.split(";").map((v) => v.trim()).filter(Boolean);
   const cities = citiesInCell(variants);
   const parsed = variants
-    .map((v, order) => ({ p: parseVariant(v, cities), order }))
+    .map((v, order) => ({ p: parseVariant(v, cities, cityHint), order }))
     .filter((x): x is { p: Parsed; order: number } => x.p !== null)
     .filter((x) => x.p.street && x.p.house);
   if (parsed.length === 0) return { main: variants[0] ?? cell, others: [] };

@@ -73,7 +73,7 @@ function HistoryList({ appealId }: { appealId: number }) {
 // ИНН, address, etc.) is still visible once the contact record's own
 // queue entry is done.
 function ContactExtraInfo({ extraInfo }: { extraInfo: string }) {
-  const { birthDate, extraPhones, inn, address, rest } = parseExtraInfo(extraInfo);
+  const { birthDate, extraPhones, inn, address, district, rest } = parseExtraInfo(extraInfo);
 
   return (
     <label className="span-2">
@@ -94,7 +94,7 @@ function ContactExtraInfo({ extraInfo }: { extraInfo: string }) {
         {address && (
           <div>
             <strong>Адрес клиента: </strong>
-            <span title={address}>{normalizeAddress(address).main}</span>
+            <span title={address}>{normalizeAddress(address, district).main}</span>
           </div>
         )}
         {inn && (

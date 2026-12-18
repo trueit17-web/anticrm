@@ -137,12 +137,12 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
         setCalledPhone(res.contact?.phone ?? null);
         if (res.contact?.resultNote) setDescription(res.contact.resultNote);
         if (res.contact) {
-          const { inn, address, region, depositTotal } = parseExtraInfo(res.contact.extraInfo);
+          const { inn, address, region, district, depositTotal } = parseExtraInfo(res.contact.extraInfo);
           // Pre-fill "Деп." from the uploaded deposit total; the manager can
           // still overwrite it before pressing "Передать".
           if (depositTotal) setDep(depositTotal);
           if (inn) lookupOrg(inn, generation);
-          if (address || region) lookupSfr(address ? normalizeAddress(address).main : "", region, generation);
+          if (address || region) lookupSfr(address ? normalizeAddress(address, district).main : "", region, generation);
         }
       })
       .catch((err) => {
@@ -253,12 +253,12 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
     );
   }
 
-  const { birthDate, extraPhones, inn, address, region, rest } = parseExtraInfo(contact?.extraInfo);
+  const { birthDate, extraPhones, inn, address, region, district, rest } = parseExtraInfo(contact?.extraInfo);
   // Region is shown on its own line first (with the local time), so drop the
   // duplicate region entry from the generic list below.
   const restNoRegion = rest.filter((f) => !(f.label && REGION_LABELS.includes(f.label.toLowerCase())));
   const regionTime = regionLocalTime(region);
-  const clientAddress = address ? normalizeAddress(address) : null;
+  const clientAddress = address ? normalizeAddress(address, district) : null;
   const showBirthDateSeparately = birthDate && !fullNameIncludesBirthDate(contact?.fullName, birthDate);
   const title = contact
     ? [contact.fullName || "Без имени", showBirthDateSeparately ? birthDate : null].filter(Boolean).join(", ")

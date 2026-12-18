@@ -62,13 +62,14 @@ export interface ParsedExtraInfo {
   inn: string | null;
   address: string | null;
   region: string | null;
+  district: string | null;
   depositTotal: string | null;
   rest: ExtraInfoField[];
 }
 
 export function parseExtraInfo(extraInfo: string | null | undefined): ParsedExtraInfo {
   if (!extraInfo)
-    return { birthDate: null, extraPhones: [], inn: null, address: null, region: null, depositTotal: null, rest: [] };
+    return { birthDate: null, extraPhones: [], inn: null, address: null, region: null, district: null, depositTotal: null, rest: [] };
 
   let birthDate: string | null = null;
   let extraPhones: string[] = [];
@@ -76,6 +77,7 @@ export function parseExtraInfo(extraInfo: string | null | undefined): ParsedExtr
   let address: string | null = null;
   let region: string | null = null;
   let depositTotal: string | null = null;
+  let district: string | null = null;
   const rest: ExtraInfoField[] = [];
 
   // An address cell is often itself a ";"-separated list of spellings, so
@@ -98,6 +100,7 @@ export function parseExtraInfo(extraInfo: string | null | undefined): ParsedExtr
     // so it still shows in the generic list; the call card just also reads
     // these off the parsed result directly.
     if (REGION_LABELS.includes(labelLower)) region = value;
+    if (labelLower === "район") district = value;
     if (DEPOSIT_LABELS.includes(labelLower)) depositTotal = value;
 
     if (BIRTH_DATE_LABELS.includes(labelLower)) {
@@ -123,6 +126,7 @@ export function parseExtraInfo(extraInfo: string | null | undefined): ParsedExtr
     inn,
     address: address && expandAbbreviations(address),
     region: region && expandAbbreviations(region),
+    district,
     depositTotal,
     rest,
   };
