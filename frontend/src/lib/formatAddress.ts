@@ -441,7 +441,14 @@ function format(p: Parsed): string {
 // Fields compared when deciding that two variants are the same address. The
 // street is compared by its last word ("карла маркса" = "маркса").
 function keys(p: Parsed): string[] {
-  return [p.settlement, p.street.split(" ").pop() ?? "", p.house, p.flat];
+  return [p.settlement, p.street.split(" ").pop() ?? "", p.flat];
+}
+
+// "27/2" and "27 корп. 2" are one house; a spelling that simply leaves the
+// corpus out ("27") also matches one that has it.
+function sameHouse(a: Parsed, b: Parsed): boolean {
+  const full = (p: Parsed) => (p.corpus && p.corpus !== "0" ? `${p.house}/${p.corpus}` : p.house);
+  return full(a) === full(b) || (a.house === b.house && (!a.corpus || !b.corpus));
 }
 
 // True when `part` says nothing that contradicts `full`.
@@ -449,7 +456,7 @@ function fitsInto(part: string[], full: string[]): boolean {
   return part.every((v, i) => !v || v === full[i]);
 }
 
-const filled = (p: Parsed) => [p.settlement, p.street, p.house, p.flat].filter(Boolean).length;
+const filled = (p: Parsed) => [p.settlement, p.street, p.house, p.flat, p.corpus].filter(Boolean).length;
 
 export function normalizeAddress(cell: string): NormalizedAddress {
   const variants = cell.split(";").map((v) => v.trim()).filter(Boolean);
@@ -464,12 +471,16 @@ export function normalizeAddress(cell: string): NormalizedAddress {
   const groups: { p: Parsed; key: string[]; votes: number; order: number }[] = [];
   for (const x of [...parsed].sort((a, b) => filled(b.p) - filled(a.p) || a.order - b.order)) {
     const key = keys(x.p);
-    const group = groups.find((g) => fitsInto(key, g.key));
+    const group = groups.find((g) => fitsInto(key, g.key) && sameHouse(x.p, g.p));
     if (group) {
       group.votes++;
       group.order = Math.min(group.order, x.order);
       // Fill details the representative spelling lacks.
-      if (!group.p.corpus && x.p.corpus) group.p.corpus = x.p.corpus;
+      // "27/2" turns into "27, корп. 2" when another spelling says so.
+      if (!group.p.corpus && x.p.corpus) {
+        if (group.p.house === `${x.p.house}/${x.p.corpus}`) group.p.house = x.p.house;
+        group.p.corpus = x.p.corpus;
+      }
       // "ул." is the default guess — an explicit type from another spelling wins.
       if (group.p.streetType === "ул." && x.p.streetType !== "ул.") group.p.streetType = x.p.streetType;
     } else {
