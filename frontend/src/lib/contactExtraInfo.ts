@@ -1,3 +1,4 @@
+import { normalizeJsDateString } from "./normalizeDate";
 // Contact.extraInfo is a flattened "Label: value; Label: value" string (see
 // backend/src/utils/parseContactsFile.ts). Pulls out the couple of labels
 // the call card treats specially — birth date and any extra phone numbers —
@@ -82,7 +83,7 @@ export function parseExtraInfo(extraInfo: string | null | undefined): ParsedExtr
     if (DEPOSIT_LABELS.includes(labelLower)) depositTotal = value;
 
     if (BIRTH_DATE_LABELS.includes(labelLower)) {
-      birthDate = value;
+      birthDate = normalizeJsDateString(value);
     } else if (EXTRA_PHONE_LABELS.includes(labelLower)) {
       extraPhones = value
         .split(",")

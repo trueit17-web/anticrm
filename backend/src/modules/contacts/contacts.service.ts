@@ -3,6 +3,7 @@ import { prisma } from "../../lib/prisma";
 import { createAppeal } from "../appeals/appeals.service";
 import { getDefaultOptionValue } from "../select-options/select-options.service";
 import { ParsedContact } from "../../utils/parseContactsFile";
+import { normalizeJsDateString } from "../../utils/normalizeDate";
 import { normalizePhone } from "../../utils/normalizePhone";
 
 const batchInclude = {
@@ -272,7 +273,7 @@ function extractBirthDate(extraInfo: string | null): string | null {
     if (sep === -1) continue;
     const label = part.slice(0, sep).trim().toLowerCase();
     if (BIRTH_DATE_LABELS.includes(label)) {
-      return part.slice(sep + 1).trim();
+      return normalizeJsDateString(part.slice(sep + 1).trim());
     }
   }
   return null;

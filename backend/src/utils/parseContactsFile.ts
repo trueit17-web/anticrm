@@ -1,5 +1,6 @@
 import path from "path";
 import ExcelJS from "exceljs";
+import { normalizeJsDateString } from "./normalizeDate";
 import { parse as parseCsv } from "csv-parse/sync";
 
 export interface ParsedContact {
@@ -51,7 +52,7 @@ function rowsToContacts(rows: string[][]): ParsedContact[] {
     const extraParts: string[] = [];
     for (let i = 0; i < row.length; i++) {
       if (i === phoneIdx || i === nameIdx) continue;
-      const value = (row[i] ?? "").toString().trim();
+      const value = normalizeJsDateString((row[i] ?? "").toString().trim());
       if (!value) continue;
       const rawLabel = headerRow?.[i]?.toString().trim();
       const label = rawLabel ? canonicalLabel(rawLabel) : "";
@@ -148,7 +149,7 @@ function txtRecordToContact(fields: TxtField[]): ParsedContact | null {
     if (TXT_NAME_LABELS.includes(labelLower)) {
       fullName = f.value;
     } else if (TXT_BIRTH_DATE_LABELS.includes(labelLower)) {
-      extraParts.push(`Дата рождения: ${f.value}`);
+      extraParts.push(`Дата рождения: ${normalizeJsDateString(f.value)}`);
     } else if (TXT_MAIN_PHONE_LABELS.includes(labelLower)) {
       const phone = stripPhoneAnnotation(f.value);
       if (phone) phoneEntries.push({ value: phone, isMain: true });
@@ -156,7 +157,7 @@ function txtRecordToContact(fields: TxtField[]): ParsedContact | null {
       const phone = stripPhoneAnnotation(f.value);
       if (phone) phoneEntries.push({ value: phone, isMain: false });
     } else {
-      extraParts.push(`${canonicalLabel(f.label)}: ${f.value}`);
+      extraParts.push(`${canonicalLabel(f.label)}: ${normalizeJsDateString(f.value)}`);
     }
   }
 
@@ -205,6 +206,10 @@ function parseTxt(text: string): ParsedContact[] {
     .filter((c): c is ParsedContact => c !== null);
 }
 
+function formatUtcDate(d: Date): string {
+  return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${d.getUTCFullYear()}`;
+}
+
 async function parseXlsx(buffer: Buffer): Promise<string[][]> {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
@@ -214,7 +219,7 @@ async function parseXlsx(buffer: Buffer): Promise<string[][]> {
   const rows: string[][] = [];
   sheet.eachRow((row) => {
     // row.values is 1-indexed (index 0 is unused), so slice it off.
-    const cells = (row.values as ExcelJS.CellValue[]).slice(1).map((v) => (v == null ? "" : String(v)));
+    const cells = (row.values as ExcelJS.CellValue[]).slice(1).map((v) => (v == null ? "" : v instanceof Date ? formatUtcDate(v) : String(v)));
     rows.push(cells);
   });
   return rows;
