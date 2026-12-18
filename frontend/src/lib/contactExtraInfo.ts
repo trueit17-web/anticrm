@@ -21,7 +21,7 @@ const EXTRA_PHONE_LABELS = [
   "additional phones",
 ];
 const INN_LABELS = ["инн юл", "инн (юл)", "инн юр.лица", "инн юридического лица", "инн организации"];
-const ADDRESS_LABELS = ["адрес", "адрес клиента", "address"];
+const ADDRESS_LABELS = ["адрес", "адреса", "адрес клиента", "адреса клиента", "address"];
 // Not pulled out of `rest` (still shown generically like any other field)
 // — just also captured separately so the СФР lookup can fall back to the
 // region's capital office when the address's city isn't in that table, and
@@ -86,7 +86,7 @@ export function parseExtraInfo(extraInfo: string | null | undefined): ParsedExtr
     if (!part) continue;
     const sep = part.indexOf(":");
     if (sep === -1) {
-      if (inAddress) address = `${address}; ${part}`;
+      if (inAddress) address = address ? `${address}; ${part}` : part;
       else rest.push({ label: null, value: part });
       continue;
     }
@@ -110,7 +110,8 @@ export function parseExtraInfo(extraInfo: string | null | undefined): ParsedExtr
     } else if (INN_LABELS.includes(labelLower)) {
       inn = value;
     } else if (ADDRESS_LABELS.includes(labelLower)) {
-      address = value;
+      // A file may carry both "Адрес" and "Адреса" — keep every spelling.
+      address = address ? `${address}; ${value}` : value;
     } else {
       rest.push({ label, value });
     }

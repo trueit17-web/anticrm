@@ -24,7 +24,7 @@ function detectColumns(headerRow: string[]): { phoneIdx: number; nameIdx: number
 
 // Column/label names the call card treats specially are stored under one
 // canonical name, whatever spelling the uploaded file used.
-const ADDRESS_HEADERS = ["адрес", "адрес клиента", "address"];
+const ADDRESS_HEADERS = ["адрес", "адреса", "адрес клиента", "адреса клиента", "address"];
 const EXTRA_PHONES_HEADERS = ["доп номера", "доп. номера", "дополнительные номера", "доп телефон", "доп. телефон", "другие номера", "дополнительные телефоны", "дополнительный телефон", "доп телефоны", "доп. телефоны"];
 
 function canonicalLabel(label: string): string {

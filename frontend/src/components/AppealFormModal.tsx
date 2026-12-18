@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Appeal, HistoryEntry } from "../types";
 import { api, ApiError } from "../api/client";
 import { parseExtraInfo } from "../lib/contactExtraInfo";
+import { normalizeAddress } from "../lib/formatAddress";
 import { IconCheck, IconX } from "./icons";
 
 export interface AppealFormValues {
@@ -93,7 +94,7 @@ function ContactExtraInfo({ extraInfo }: { extraInfo: string }) {
         {address && (
           <div>
             <strong>Адрес клиента: </strong>
-            {address}
+            <span title={address}>{normalizeAddress(address).main}</span>
           </div>
         )}
         {inn && (

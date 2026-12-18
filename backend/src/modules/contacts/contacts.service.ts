@@ -722,7 +722,7 @@ function splitExtraInfo(extraInfo: string | null): { label: string; value: strin
       continue;
     }
     const field = { label: part.slice(0, sep).trim(), value: part.slice(sep + 1).trim() };
-    address = /^(адрес|адрес клиента|address)$/i.test(field.label) ? field : null;
+    address = /^(адрес|адреса|адрес клиента|адреса клиента|address)$/i.test(field.label) ? field : null;
     fields.push(field);
   }
   return fields.filter((f) => f.value);
