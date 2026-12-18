@@ -157,9 +157,9 @@ export async function deleteBatch(id: number, branchId: number): Promise<DeleteB
   });
 }
 
-// One shared queue per branch: only contacts from the branch's active batch
-// are handed out, in upload order. Switching the active batch (activateBatch)
-// swaps what the whole branch calls through; contacts already claimed from
+// One shared queue per branch: contacts of all the branch's active batches are
+// handed out (in turns, see nextInRotation). Switching batches on and off
+// changes what the whole branch calls through; contacts already claimed from
 // the previous batch stay with their managers until resolved.
 function visibleQueueWhere(branchId: number, windowsEnabled: boolean): Prisma.ContactWhereInput {
   return {
@@ -261,10 +261,28 @@ async function lockUserClaim(tx: Prisma.TransactionClient, userId: number) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${USER_CLAIM_LOCK_NAMESPACE}::int, ${userId}::int)`;
 }
 
-// Powers the "Звонить!" button — grabs the oldest unclaimed contact instead
+// Takes turns between the active bases, so they're all worked at once rather
+// than one after another: the base that has waited longest since its last claim
+// goes next (never-claimed first, then the older upload). Only bases that have
+// something callable right now take part; inside a base it's upload order.
+async function nextInRotation(tx: Prisma.TransactionClient, where: Prisma.ContactWhereInput) {
+  const eligible = await tx.contact.groupBy({ by: ["batchId"], where });
+  if (eligible.length === 0) return null;
+  const batchIds = eligible.map((e) => e.batchId);
+  const claims = await tx.contact.groupBy({
+    by: ["batchId"],
+    where: { batchId: { in: batchIds } },
+    _max: { claimedAt: true },
+  });
+  const lastClaim = new Map(claims.map((c) => [c.batchId, c._max.claimedAt?.getTime() ?? 0]));
+  const batchId = batchIds.sort((a, b) => (lastClaim.get(a) ?? 0) - (lastClaim.get(b) ?? 0) || a - b)[0];
+  return tx.contact.findFirst({ where: { AND: [where, { batchId }] }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+}
+
+// Powers the "Звонить!" button — grabs the next unclaimed contact instead
 // of making the manager pick one from a list. A handful of retries absorbs
 // the race where two managers hit the button at the same instant; each
-// retry just moves on to the next-oldest still-NEW contact.
+// retry just moves on to the next still-NEW contact.
 //
 // Idempotent by design: if the caller already has an unresolved contact
 // (IN_PROGRESS or CALLBACK) — from a previous claim-next that was closed
@@ -294,10 +312,7 @@ export async function claimNext(branchId: number, userId: number) {
     if (current) return current;
 
     for (let attempt = 0; attempt < 5; attempt++) {
-      const next = await tx.contact.findFirst({
-        where: visibleQueueWhere(branchId, windowsEnabled),
-        orderBy: { createdAt: "asc" },
-      });
+      const next = await nextInRotation(tx, visibleQueueWhere(branchId, windowsEnabled));
       if (!next) return null;
       await lockBatch(tx, next.batchId);
 

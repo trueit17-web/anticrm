@@ -147,7 +147,7 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
   return (
     <section className="admin-field-card contacts-bases">
       <h2>Загруженные базы{activeBatches.length > 0 ? ` (${activeBatches.length})` : ""}</h2>
-      <p className="muted">В очередь на прозвон попадают контакты активных баз (можно включить несколько); при включённом автопереключении по региону — только пока у региона контакта открыто окно обзвона.</p>
+      <p className="muted">В очередь на прозвон попадают контакты активных баз (можно включить несколько — они выдаются из всех по очереди); при включённом автопереключении по региону — только пока у региона контакта открыто окно обзвона.</p>
       {activateError && <p className="error-text">{activateError}</p>}
       {deleteInfo && <p className="muted">{deleteInfo}</p>}
       {loading && <p className="muted">Загрузка...</p>}
