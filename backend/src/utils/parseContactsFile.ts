@@ -21,6 +21,18 @@ function detectColumns(headerRow: string[]): { phoneIdx: number; nameIdx: number
   return { phoneIdx, nameIdx };
 }
 
+// Column/label names the call card treats specially are stored under one
+// canonical name, whatever spelling the uploaded file used.
+const ADDRESS_HEADERS = ["адрес", "адрес клиента", "address"];
+const EXTRA_PHONES_HEADERS = ["доп номера", "доп. номера", "дополнительные номера", "доп телефон", "доп. телефон", "другие номера"];
+
+function canonicalLabel(label: string): string {
+  const lower = label.trim().toLowerCase().replace(/\.$/, "");
+  if (ADDRESS_HEADERS.includes(lower)) return "Адрес клиента";
+  if (EXTRA_PHONES_HEADERS.includes(lower)) return "Дополнительные номера";
+  return label.trim();
+}
+
 function rowsToContacts(rows: string[][]): ParsedContact[] {
   if (rows.length === 0) return [];
 
@@ -41,7 +53,8 @@ function rowsToContacts(rows: string[][]): ParsedContact[] {
       if (i === phoneIdx || i === nameIdx) continue;
       const value = (row[i] ?? "").toString().trim();
       if (!value) continue;
-      const label = headerRow?.[i]?.toString().trim();
+      const rawLabel = headerRow?.[i]?.toString().trim();
+      const label = rawLabel ? canonicalLabel(rawLabel) : "";
       extraParts.push(label ? `${label}: ${value}` : value);
     }
 
@@ -142,10 +155,8 @@ function txtRecordToContact(fields: TxtField[]): ParsedContact | null {
     } else if (TXT_EXTRA_PHONE_LABELS.includes(labelLower)) {
       const phone = stripPhoneAnnotation(f.value);
       if (phone) phoneEntries.push({ value: phone, isMain: false });
-    } else if (["адрес", "адрес клиента", "address"].includes(labelLower)) {
-      extraParts.push(`Адрес клиента: ${f.value}`);
     } else {
-      extraParts.push(`${f.label.trim()}: ${f.value}`);
+      extraParts.push(`${canonicalLabel(f.label)}: ${f.value}`);
     }
   }
 
