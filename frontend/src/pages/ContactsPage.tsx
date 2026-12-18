@@ -166,13 +166,13 @@ function BatchesSection({ batches, loading, error, onDeleted }: {
               const remaining = c.NEW ?? 0;
               const worked = Object.entries(c).reduce((sum, [status, n]) => (status === "NEW" ? sum : sum + (n ?? 0)), 0);
               return (
-                <li key={b.id} className={b.isActive ? "batch-active" : undefined}>
+                <li key={b.id} className="batch-card">
                   <span className="batch-info">
                     <span className="batch-title">
                       <strong>{b.fileName}</strong>
                       {b.isActive && <span className="batch-active-badge">● Активная</span>}
                     </span>
-                    <span className="muted">
+                    <span className="muted batch-meta">
                       {b.totalCount} шт. · {formatDateTime(b.createdAt)} ·{" "}
                       <EmployeeNameButton id={b.uploadedBy.id} fullName={b.uploadedBy.fullName} />
                     </span>
