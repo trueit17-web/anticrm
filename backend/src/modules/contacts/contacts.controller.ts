@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { listRegionWeights, resetRegionWeights, setRegionWeight } from "./regionWeights";
 import { ContactStatus, Role } from "@prisma/client";
 import { z } from "zod";
+import { MOBILE_OPERATORS } from "../../utils/mobileOperator";
 import { resolveBranchId } from "../../utils/branchScope";
 import { listAccessibleBranches } from "../branches/branches.service";
 import { parseContactsFile } from "../../utils/parseContactsFile";
@@ -19,6 +20,8 @@ import {
   searchOwnContacts,
   findContactHolders,
   setCallWindowsEnabled,
+  getPreferredOperator,
+  setPreferredOperator,
   setSkipNoLocation,
   claimContact,
   claimNext,
@@ -144,6 +147,19 @@ export async function setSkipNoLocationHandler(req: Request, res: Response) {
   const parsed = windowsSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
   await setSkipNoLocation(branchId, parsed.data.enabled);
+  res.status(204).send();
+}
+
+const operatorSchema = z.object({ operator: z.enum(MOBILE_OPERATORS).nullable() });
+
+export async function getMyOperatorHandler(req: Request, res: Response) {
+  res.json({ operator: await getPreferredOperator(req.user!.id) });
+}
+
+export async function setMyOperatorHandler(req: Request, res: Response) {
+  const parsed = operatorSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Неизвестный оператор" });
+  await setPreferredOperator(req.user!.id, parsed.data.operator);
   res.status(204).send();
 }
 

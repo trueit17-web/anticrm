@@ -9,6 +9,7 @@ import { formatName } from "../lib/formatName";
 import { normalizeAddress } from "../lib/formatAddress";
 import { IconPhone, IconX } from "./icons";
 import { CopyButton } from "./CopyButton";
+import { usePreferredOperator } from "../hooks/usePreferredOperator";
 import { POSTPONED_EVENT } from "./PostponedContacts";
 
 // "Звонить!" — grabs the next contact off the shared queue and shows it as
@@ -41,6 +42,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
   // Which tel: link was actually tapped — defaults to the main number, but
   // switches if the manager calls one of the "Доп. номера" links instead.
   const [calledPhone, setCalledPhone] = useState<string | null>(null);
+  const [preferredOperator] = usePreferredOperator(true);
   // Auto-lookups triggered off the new contact's "ИНН ЮЛ"/"Адрес" fields —
   // null just means "nothing found yet / no source data", distinguished
   // from "still searching" by the *Loading flags below.
@@ -203,7 +205,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
       await api.post(`/contacts/${contact.id}/convert`, {
         dep: dep.trim() || undefined,
         reportedTime: codeIn.trim() || undefined,
-        phone: calledPhone || contact.phone,
+        phone: calledPhone || mainPhone || contact.phone,
         description: description.trim() || undefined,
         orgName: orgName ?? undefined,
         managerName: orgManagerName ?? undefined,
@@ -297,6 +299,11 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
     return { ...parsed, clientAddress: parsed.address ? normalizeAddress(parsed.address, parsed.district) : null };
   }, [contact]);
 
+  // The number of the preferred carrier goes first, the rest are additional.
+  const numbers = contact ? [contact.phone, ...info.extraPhones] : [];
+  const mainPhone = numbers.find((p) => detectMobileOperator(p) === preferredOperator) ?? numbers[0] ?? "";
+  const otherPhones = numbers.filter((p) => p !== mainPhone);
+
   if (minimized) {
     return (
       <button type="button" className="call-card-tab" onClick={() => setMinimized(false)}>
@@ -341,21 +348,21 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
         {contact && (
           <>
             <div className="call-card-phone">
-              <span className="call-card-phone-value">{contact.phone}</span>
+              <span className="call-card-phone-value">{mainPhone}</span>
               <a
                 className="call-icon"
-                href={telHref(contact.phone)}
+                href={telHref(mainPhone)}
                 title="Позвонить"
                 aria-label="Позвонить"
-                onClick={() => setCalledPhone(contact.phone)}
+                onClick={() => setCalledPhone(mainPhone)}
               >
                 <IconPhone />
               </a>
-              <CopyButton text={contact.phone} label="Скопировать номер" />
+              <CopyButton text={mainPhone} label="Скопировать номер" />
             </div>
-            {extraPhones.length > 0 && (
+            {otherPhones.length > 0 && (
               <div className="call-card-extra-phones">
-                {extraPhones.map((p) => (
+                {otherPhones.map((p) => (
                   <span key={p}>
                     <a href={telHref(p)} onClick={() => setCalledPhone(p)}>
                       {p}
@@ -365,7 +372,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
                 ))}
               </div>
             )}
-            <p className="muted call-card-operator">{detectMobileOperator(contact.phone)}</p>
+            <p className="muted call-card-operator">{detectMobileOperator(mainPhone)}</p>
 
             <div className="form-grid">
               <label className="span-2">

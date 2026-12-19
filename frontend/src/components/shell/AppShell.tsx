@@ -16,6 +16,8 @@ import {
   IconTrash,
 } from "../icons";
 import { InnModule } from "../inn/InnModule";
+import { usePreferredOperator } from "../../hooks/usePreferredOperator";
+import { MOBILE_OPERATORS } from "../../lib/mobileOperator";
 
 export type AppShellSection = "appeals" | "stats" | "contacts" | "admin";
 
@@ -51,11 +53,29 @@ export function AppShell({
   const contactsModuleEnabled = !loaded || currentBranch === null || currentBranch.contactsEnabled;
   const innModuleEnabled = !loaded || currentBranch === null || currentBranch.innEnabled;
 
+  const [operator, saveOperator] = usePreferredOperator(!!user && loaded && contactsModuleEnabled);
+
   if (!user) return <>{children}</>;
 
   return (
     <div className="app-shell">
       <nav className="app-rail">
+        {contactsModuleEnabled && (
+          <select
+            className="app-rail-operator"
+            title="Приоритетный оператор в прозвоне"
+            aria-label="Приоритетный оператор в прозвоне"
+            value={operator}
+            onChange={(e) => saveOperator(e.target.value).catch(() => window.alert("Не удалось сохранить оператора"))}
+          >
+            <option value="">Все опер.</option>
+            {MOBILE_OPERATORS.map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
+            ))}
+          </select>
+        )}
         {active === "appeals" && onCreateAppeal ? (
           <button
             type="button"

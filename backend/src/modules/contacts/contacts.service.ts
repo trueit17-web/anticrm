@@ -13,6 +13,7 @@ import {
   timeGroupForRegion,
   TimeGroup,
 } from "../../utils/callWindows";
+import { contactOperators } from "../../utils/mobileOperator";
 import { isExcludedRegion } from "../../utils/addressRegion";
 import { formatName } from "../../utils/formatName";
 import { pickRegion } from "./regionWeights";
@@ -111,6 +112,7 @@ export async function createBatch(
       region: r.region,
       timeGroup: r.group,
       regionRule: REGION_RULE_VERSION,
+      operators: contactOperators(r.phone, r.extraInfo),
     })),
   });
 
@@ -485,6 +487,35 @@ async function nextInRotation(tx: Prisma.TransactionClient, where: Prisma.Contac
   );
 }
 
+export async function getPreferredOperator(userId: number, db: Prisma.TransactionClient = prisma) {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { preferredOperator: true } });
+  return user?.preferredOperator ?? null;
+}
+
+export async function setPreferredOperator(userId: number, operator: string | null) {
+  await prisma.user.update({ where: { id: userId }, data: { preferredOperator: operator } });
+}
+
+// Fills Contact.operators for bases uploaded before the column existed.
+export async function backfillContactOperators() {
+  for (;;) {
+    const rows = await prisma.contact.findMany({
+      where: { operators: { isEmpty: true } },
+      select: { id: true, phone: true, extraInfo: true },
+      take: 2000,
+    });
+    if (rows.length === 0) return;
+    const bySet = new Map<string, number[]>();
+    for (const r of rows) {
+      const key = contactOperators(r.phone, r.extraInfo).join("|");
+      bySet.set(key, [...(bySet.get(key) ?? []), r.id]);
+    }
+    for (const [key, ids] of bySet) {
+      await prisma.contact.updateMany({ where: { id: { in: ids } }, data: { operators: key.split("|") } });
+    }
+  }
+}
+
 // Powers the "Звонить!" button — grabs the next unclaimed contact instead
 // of making the manager pick one from a list. A handful of retries absorbs
 // the race where two managers hit the button at the same instant; each
@@ -531,8 +562,14 @@ export async function claimNext(branchId: number, userId: number, client: string
     }
 
     const scope = await userBatchScope(tx, branchId, userId);
+    const preferred = await getPreferredOperator(userId, tx);
     for (let attempt = 0; attempt < 5; attempt++) {
-      const next = await nextInRotation(tx, await pickRegion(tx, branchId, visibleQueueWhere(scope, settings)));
+      const visible = visibleQueueWhere(scope, settings);
+      // The manager's carrier first; anything else once those run out.
+      const next =
+        (preferred
+          ? await nextInRotation(tx, await pickRegion(tx, branchId, { AND: [visible, { operators: { has: preferred } }] }))
+          : null) ?? (await nextInRotation(tx, await pickRegion(tx, branchId, visible)));
       if (!next) return null;
       await lockBatch(tx, next.batchId);
 

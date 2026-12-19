@@ -19,6 +19,8 @@ import {
   resetRegionWeightsHandler,
   findContactHoldersHandler,
   setCallWindowsHandler,
+  getMyOperatorHandler,
+  setMyOperatorHandler,
   setSkipNoLocationHandler,
   claimContactHandler,
   cleanAddressHandler,
@@ -64,6 +66,10 @@ contactsRouter.use(
     next();
   })
 );
+
+// Each user's own priority carrier for «Звонить!».
+contactsRouter.get("/my-operator", asyncHandler(getMyOperatorHandler));
+contactsRouter.patch("/my-operator", asyncHandler(setMyOperatorHandler));
 
 // Uploading a client base — admin only; one shared queue per branch, fed by
 // the branch's active batch (see contacts.service.ts's visibleQueueWhere).
