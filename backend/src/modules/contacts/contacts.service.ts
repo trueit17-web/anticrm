@@ -434,7 +434,8 @@ async function lockUserClaim(tx: Prisma.TransactionClient, userId: number) {
 // Takes turns between the active bases, so they're all worked at once rather
 // than one after another: the base that has waited longest since its last claim
 // goes next (never-claimed first, then the older upload). Only bases that have
-// something callable right now take part; inside a base it's upload order.
+// something callable right now take part. Inside a base the contact is drawn at
+// random, so places and ages come mixed rather than in the file's order.
 async function nextInRotation(tx: Prisma.TransactionClient, where: Prisma.ContactWhereInput) {
   const eligible = await tx.contact.groupBy({ by: ["batchId"], where });
   if (eligible.length === 0) return null;
@@ -446,7 +447,13 @@ async function nextInRotation(tx: Prisma.TransactionClient, where: Prisma.Contac
   });
   const lastClaim = new Map(claims.map((c) => [c.batchId, c._max.claimedAt?.getTime() ?? 0]));
   const batchId = batchIds.sort((a, b) => (lastClaim.get(a) ?? 0) - (lastClaim.get(b) ?? 0) || a - b)[0];
-  return tx.contact.findFirst({ where: { AND: [where, { batchId }] }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+  const inBatch: Prisma.ContactWhereInput = { AND: [where, { batchId }] };
+  const skip = Math.floor(Math.random() * (await tx.contact.count({ where: inBatch })));
+  // Falls back to the first one if others took the tail since the count.
+  return (
+    (await tx.contact.findFirst({ where: inBatch, orderBy: { id: "asc" }, skip })) ??
+    tx.contact.findFirst({ where: inBatch, orderBy: { id: "asc" } })
+  );
 }
 
 // Powers the "Звонить!" button — grabs the next unclaimed contact instead
