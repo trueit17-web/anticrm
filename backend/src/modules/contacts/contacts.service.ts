@@ -13,7 +13,7 @@ import {
   timeGroupForRegion,
   TimeGroup,
 } from "../../utils/callWindows";
-import { contactOperators } from "../../utils/mobileOperator";
+import { contactOperators, REMOVED_OPERATOR, stripRemovedOperator } from "../../utils/mobileOperator";
 import { isExcludedRegion } from "../../utils/addressRegion";
 import { formatName } from "../../utils/formatName";
 import { pickRegion } from "./regionWeights";
@@ -41,6 +41,7 @@ export interface CreateBatchResult {
   duplicatesInFile: number; // dropped: the same normalized number appeared earlier in this file
   alreadyInBranch: number; // dropped: that normalized number is already a contact in this branch
   excludedRegion: number; // dropped: Крым, ДНР/Донецк, Харьков
+  excludedOperator: number; // dropped: no number besides the removed carrier's
 }
 
 export async function createBatch(
@@ -56,15 +57,22 @@ export async function createBatch(
   const seen = new Set<string>();
   const deduped: (ParsedContact & { phone: string })[] = [];
   let duplicatesInFile = 0;
+  let excludedOperator = 0;
   for (const r of rows) {
-    const phone = normalizePhone(r.phone);
-    if (!phone) continue; // parser already drops empties, but be safe
+    const raw = normalizePhone(r.phone);
+    if (!raw) continue; // parser already drops empties, but be safe
+    const kept = stripRemovedOperator(raw, r.extraInfo);
+    if (!kept) {
+      excludedOperator++;
+      continue;
+    }
+    const { phone } = kept;
     if (seen.has(phone)) {
       duplicatesInFile++;
       continue;
     }
     seen.add(phone);
-    deduped.push({ ...r, phone });
+    deduped.push({ ...r, phone, extraInfo: kept.extraInfo ?? undefined });
   }
 
   // 2. Drop numbers that already exist anywhere in this branch's Прозвон, so
@@ -93,7 +101,7 @@ export async function createBatch(
   const added = toInsert.length;
 
   if (added === 0) {
-    return { batch: null, parsed, added: 0, duplicatesInFile, alreadyInBranch, excludedRegion };
+    return { batch: null, parsed, added: 0, duplicatesInFile, alreadyInBranch, excludedRegion, excludedOperator };
   }
 
   // The first base in a branch goes straight into work; later ones wait
@@ -117,7 +125,7 @@ export async function createBatch(
   });
 
   const withUploader = await prisma.contactBatch.findUnique({ where: { id: batch.id }, include: batchInclude });
-  return { batch: withUploader, parsed, added, duplicatesInFile, alreadyInBranch, excludedRegion };
+  return { batch: withUploader, parsed, added, duplicatesInFile, alreadyInBranch, excludedRegion, excludedOperator };
 }
 
 export async function listBatches(branchId: number) {
@@ -243,6 +251,9 @@ function visibleQueueWhere(
   return {
     status: ContactStatus.NEW,
     batch: { isActive: true, ...batchScope },
+    // A contact released back into the queue may still carry such a number
+    // until the next server start cleans it.
+    NOT: { operators: { has: REMOVED_OPERATOR } },
     // Only contacts whose region's call window is open right now (null =
     // not classified yet, treated as unrestricted) — unless the branch has
     // the automatic switching turned off.
@@ -494,6 +505,46 @@ export async function getPreferredOperator(userId: number, db: Prisma.Transactio
 
 export async function setPreferredOperator(userId: number, operator: string | null) {
   await prisma.user.update({ where: { id: userId }, data: { preferredOperator: operator } });
+}
+
+// Removes the excluded carrier from contacts still waiting in a queue: deletes
+// those with no other number, moves the rest to their other number. Contacts
+// already called are left as they were.
+export async function removeOperatorContacts(only: Prisma.ContactWhereInput = {}) {
+  let removed = 0;
+  let cleaned = 0;
+  for (;;) {
+    const rows = await prisma.contact.findMany({
+      where: { AND: [only, { status: ContactStatus.NEW, operators: { has: REMOVED_OPERATOR } }] },
+      select: { id: true, batchId: true, phone: true, extraInfo: true },
+      take: 500,
+    });
+    if (rows.length === 0) break;
+    const gone = new Map<number, number[]>();
+    for (const r of rows) {
+      const kept = stripRemovedOperator(r.phone, r.extraInfo);
+      if (kept) {
+        const { count } = await prisma.contact.updateMany({
+          where: { id: r.id, status: ContactStatus.NEW },
+          data: { ...kept, operators: contactOperators(kept.phone, kept.extraInfo) },
+        });
+        cleaned += count;
+      } else {
+        gone.set(r.batchId, [...(gone.get(r.batchId) ?? []), r.id]);
+      }
+    }
+    for (const [batchId, ids] of gone) {
+      await prisma.$transaction(async (tx) => {
+        const { count } = await tx.contact.deleteMany({ where: { id: { in: ids }, status: ContactStatus.NEW } });
+        await tx.contactBatch.update({ where: { id: batchId }, data: { totalCount: { decrement: count } } });
+        removed += count;
+      });
+    }
+  }
+  if (removed || cleaned) {
+    console.log(`${REMOVED_OPERATOR}: removed ${removed} queued contacts, dropped the number from ${cleaned}`);
+  }
+  await prisma.user.updateMany({ where: { preferredOperator: REMOVED_OPERATOR }, data: { preferredOperator: null } });
 }
 
 // Fills Contact.operators for bases uploaded before the column existed.

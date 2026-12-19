@@ -1,4 +1,5 @@
 // Copy of frontend/src/lib/mobileOperator.ts — change both.
+import { normalizePhone } from "./normalizePhone";
 // Best-effort lookup of a Russian mobile carrier from a phone number's DEF-code
 // (the 3 digits after +7/8). This is NOT authoritative: numbers get ported
 // between operators (MNP), and this table only covers common ranges for the
@@ -68,4 +69,25 @@ export function contactOperators(phone: string, extraInfo: string | null | undef
     }
   }
   return [...new Set(numbers.map(detectMobileOperator))];
+}
+
+// Numbers of this carrier are removed from the bases, not called.
+export const REMOVED_OPERATOR = "Билайн";
+const isRemoved = (phone: string) => detectMobileOperator(phone) === REMOVED_OPERATOR;
+
+// The contact without its removed-carrier numbers: another of its numbers
+// takes over as the main one. null = it has no other number.
+export function stripRemovedOperator(
+  phone: string,
+  extraInfo: string | null | undefined
+): { phone: string; extraInfo: string | null } | null {
+  let main = isRemoved(phone) ? null : phone;
+  const parts = (extraInfo ?? "").split(";").map((part) => {
+    const sep = part.indexOf(":");
+    if (sep === -1 || !EXTRA_PHONE_LABELS.includes(part.slice(0, sep).trim().toLowerCase())) return part;
+    const numbers = part.slice(sep + 1).split(",").map((n) => n.trim()).filter((n) => n && !isRemoved(n));
+    if (!main && numbers.length) main = normalizePhone(numbers.shift()!);
+    return `${part.slice(0, sep)}: ${numbers.join(", ")}`;
+  });
+  return main ? { phone: main, extraInfo: extraInfo ? parts.join(";") : null } : null;
 }

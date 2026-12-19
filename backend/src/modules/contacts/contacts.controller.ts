@@ -2,7 +2,6 @@ import { Request, Response } from "express";
 import { listRegionWeights, resetRegionWeights, setRegionWeight } from "./regionWeights";
 import { ContactStatus, Role } from "@prisma/client";
 import { z } from "zod";
-import { MOBILE_OPERATORS } from "../../utils/mobileOperator";
 import { resolveBranchId } from "../../utils/branchScope";
 import { listAccessibleBranches } from "../branches/branches.service";
 import { parseContactsFile } from "../../utils/parseContactsFile";
@@ -150,7 +149,7 @@ export async function setSkipNoLocationHandler(req: Request, res: Response) {
   res.status(204).send();
 }
 
-const operatorSchema = z.object({ operator: z.enum(MOBILE_OPERATORS).nullable() });
+const operatorSchema = z.object({ operator: z.enum(["МТС", "МегаФон", "Tele2"]).nullable() });
 
 export async function getMyOperatorHandler(req: Request, res: Response) {
   res.json({ operator: await getPreferredOperator(req.user!.id) });

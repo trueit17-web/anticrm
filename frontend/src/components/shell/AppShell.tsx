@@ -69,7 +69,8 @@ export function AppShell({
             onChange={(e) => saveOperator(e.target.value).catch(() => window.alert("Не удалось сохранить оператора"))}
           >
             <option value="">Все опер.</option>
-            {MOBILE_OPERATORS.map((o) => (
+            {/* Билайн numbers are removed from the bases, so it is not offered. */}
+            {MOBILE_OPERATORS.filter((o) => o !== "Билайн").map((o) => (
               <option key={o} value={o}>
                 {o}
               </option>
