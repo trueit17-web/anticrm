@@ -1,4 +1,4 @@
-import { PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
+import { Fragment, PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import {
@@ -572,6 +572,16 @@ function Kpi({
   );
 }
 
+// Share of the handled contacts, "33%".
+function percent(value: number, total: number): string {
+  return total > 0 ? `${Math.round((value / total) * 100)}%` : "0%";
+}
+
+// Columns of the per-manager table that are dispositions, in table order.
+const OUTCOME_KEYS = [
+  "reached", "notReached", "answeringMachine", "notPushed", "skipOnCode", "lep", "skipImmediate", "oper",
+] as const;
+
 // Horizontal proportion bar of the period's final dispositions — a quick read
 // on the shape of the calling before diving into the per-manager numbers. The
 // conversion % is дозвон over all handled contacts.
@@ -600,6 +610,10 @@ function ConversionBar({ stats }: { stats: ContactRangeStats }) {
         <span className="muted">
           конверсия — передал ({stats.reached} из {total} обработанных)
         </span>
+        <span className="conv-rate conv-rate--ndz">{percent(stats.notReached, total)}</span>
+        <span className="muted">
+          НДЗ ({stats.notReached} из {total})
+        </span>
       </div>
       <div className="conv-bar" role="img" aria-label={segments.map((s) => `${s.label} ${s.value}`).join(", ")}>
         {segments.map(
@@ -618,7 +632,7 @@ function ConversionBar({ stats }: { stats: ContactRangeStats }) {
         {segments.map((s) => (
           <span key={s.key}>
             <i className={`conv-dot conv-dot--${s.key}`} />
-            {s.label} {s.value}
+            {s.label} {s.value} ({percent(s.value, total)})
           </span>
         ))}
       </div>
@@ -627,6 +641,7 @@ function ConversionBar({ stats }: { stats: ContactRangeStats }) {
 }
 
 function ManagerCallTable({ rows }: { rows: ContactManagerStat[] }) {
+  const [openId, setOpenId] = useState<number | null>(null);
   if (rows.length === 0) {
     return <p className="empty-state">За выбранный период никто не брал контакты в работу.</p>;
   }
@@ -660,10 +675,19 @@ function ManagerCallTable({ rows }: { rows: ContactManagerStat[] }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={r.userId}>
+          {rows.map((r) => {
+            const open = openId === r.userId;
+            const handled = OUTCOME_KEYS.reduce((sum, key) => sum + r[key], 0);
+            return (
+              <Fragment key={r.userId}>
+            <tr className="stats-manager-row" onClick={() => setOpenId(open ? null : r.userId)}>
               <td>
-                <EmployeeNameButton id={r.userId} fullName={r.fullName} />
+                <button type="button" className="stats-manager-toggle" aria-expanded={open} title="Показать в процентах">
+                  {open ? "▾" : "▸"}
+                </button>
+                <span onClick={(e) => e.stopPropagation()}>
+                  <EmployeeNameButton id={r.userId} fullName={r.fullName} />
+                </span>
               </td>
               <td className="col-num stat-reached">{r.reached || "—"}</td>
               <td className="col-num">{r.notReached || "—"}</td>
@@ -675,7 +699,20 @@ function ManagerCallTable({ rows }: { rows: ContactManagerStat[] }) {
               <td className="col-num">{r.oper || "—"}</td>
               <td className="col-num stat-total">{r.total}</td>
             </tr>
-          ))}
+                {open && (
+                  <tr className="stats-manager-percent">
+                    <td>% от обработанных</td>
+                    {OUTCOME_KEYS.map((key) => (
+                      <td key={key} className="col-num">
+                        {percent(r[key], handled)}
+                      </td>
+                    ))}
+                    <td className="col-num" title="Обработано">{handled}</td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
     </div>
