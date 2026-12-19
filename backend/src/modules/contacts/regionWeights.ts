@@ -1,11 +1,11 @@
 import { ContactStatus, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
-import { regionsNamedIn } from "../../utils/addressRegion";
+import { KNOWN_REGIONS, regionsNamedIn } from "../../utils/addressRegion";
 
 // "Частота регионов": how often each region's contacts are handed out. With
 // every region at the default they come as they would anyway; a region's
 // chance is (its contacts waiting) × (its weight), so 100 makes it come ten
-// times as often as the default and 1 ten times less often.
+// times as often as the default, 1 ten times less often and 0 not at all.
 export const DEFAULT_WEIGHT = 10;
 
 // Free spellings of one region ("омская обл.", "Омская область") share a slider.
@@ -14,6 +14,12 @@ export function regionKey(region: string | null): string {
   if (!text) return "Не указан";
   const named = regionsNamedIn(text);
   return named.length === 1 ? named[0] : text;
+}
+
+// A "region" of more than three words is a wrongly parsed address — no slider
+// for it (some real names are that long).
+function isGarbled(key: string): boolean {
+  return !KNOWN_REGIONS.has(key) && key.split(/\s+/).filter((word) => !/^[-—–]+$/.test(word)).length > 3;
 }
 
 type Db = Prisma.TransactionClient;
@@ -30,11 +36,15 @@ export async function pickRegion(db: Db, branchId: number, where: Prisma.Contact
   if (Object.values(weights).every((w) => w === DEFAULT_WEIGHT)) return where;
   const groups = await db.contact.groupBy({ by: ["region"], where, _count: { _all: true } });
   if (groups.length === 0) return where;
-  const chances = groups.map((g) => g._count._all * (weights[regionKey(g.region)] ?? DEFAULT_WEIGHT));
-  let roll = Math.random() * chances.reduce((a, b) => a + b, 0);
+  const open = groups
+    .map((g) => ({ region: g.region, chance: g._count._all * (weights[regionKey(g.region)] ?? DEFAULT_WEIGHT) }))
+    .filter((g) => g.chance > 0);
+  // Everything waiting is switched off: match nothing.
+  if (open.length === 0) return { AND: [where, { id: -1 }] };
+  let roll = Math.random() * open.reduce((sum, g) => sum + g.chance, 0);
   let index = 0;
-  while (index < groups.length - 1 && (roll -= chances[index]) >= 0) index++;
-  return { AND: [where, { region: groups[index].region }] };
+  while (index < open.length - 1 && (roll -= open[index].chance) >= 0) index++;
+  return { AND: [where, { region: open[index].region }] };
 }
 
 // Contacts waiting in the active bases this branch calls through, by region.
@@ -47,9 +57,13 @@ export async function listRegionWeights(branchId: number) {
   });
   const counts = new Map<string, number>();
   for (const g of groups) counts.set(regionKey(g.region), (counts.get(regionKey(g.region)) ?? 0) + g._count._all);
+  const all = [...counts];
   return {
     defaultWeight: DEFAULT_WEIGHT,
-    regions: [...counts]
+    // Contacts without a slider still take their share of the calls.
+    otherCount: all.filter(([region]) => isGarbled(region)).reduce((sum, [, count]) => sum + count, 0),
+    regions: all
+      .filter(([region]) => !isGarbled(region))
       .map(([region, count]) => ({ region, count, weight: weights[region] ?? DEFAULT_WEIGHT }))
       .sort((a, b) => b.count - a.count),
   };

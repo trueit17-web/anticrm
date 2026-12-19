@@ -12,14 +12,16 @@ interface Row {
 export function RegionWeights() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [defaultWeight, setDefaultWeight] = useState(10);
+  const [otherCount, setOtherCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   function load() {
     api
-      .get<{ defaultWeight: number; regions: Row[] }>("/contacts/region-weights")
+      .get<{ defaultWeight: number; otherCount: number; regions: Row[] }>("/contacts/region-weights")
       .then((res) => {
         setRows(res.regions);
         setDefaultWeight(res.defaultWeight);
+        setOtherCount(res.otherCount);
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : "Не удалось загрузить"));
   }
@@ -45,13 +47,13 @@ export function RegionWeights() {
     }
   }
 
-  const total = (rows ?? []).reduce((sum, r) => sum + r.count * r.weight, 0);
+  const total = (rows ?? []).reduce((sum, r) => sum + r.count * r.weight, otherCount * defaultWeight);
 
   return (
     <section className="admin-field-card region-weights">
       <h2>Частота регионов</h2>
       <p className="muted">
-        {defaultWeight} — обычная частота, 100 — в 10 раз чаще, 1 — в 10 раз реже. Процент показывает долю региона в
+        {defaultWeight} — обычная частота, 100 — в 10 раз чаще, 1 — в 10 раз реже, 0 — не выдавать. Процент показывает долю региона в
         выдаче из активных баз.
       </p>
       {error && <p className="error-text">{error}</p>}
@@ -70,7 +72,7 @@ export function RegionWeights() {
                 </span>
                 <input
                   type="range"
-                  min={1}
+                  min={0}
                   max={100}
                   value={r.weight}
                   aria-label={`Частота: ${r.region}`}
@@ -82,10 +84,17 @@ export function RegionWeights() {
                   onKeyUp={(e) => save(r.region, Number(e.currentTarget.value))}
                 />
                 <strong>{r.weight}</strong>
-                <span className="muted">{((r.count * r.weight * 100) / total).toFixed(1)}%</span>
+                <span className="muted">
+                  {r.weight === 0 ? "выкл." : `${((r.count * r.weight * 100) / total).toFixed(1)}%`}
+                </span>
               </li>
             ))}
           </ul>
+          {otherCount > 0 && (
+            <p className="muted">
+              Ещё {otherCount} контактов с неверно распознанным регионом выдаются с обычной частотой.
+            </p>
+          )}
         </>
       )}
     </section>

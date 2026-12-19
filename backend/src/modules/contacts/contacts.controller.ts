@@ -441,7 +441,7 @@ export async function findContactHoldersHandler(req: Request, res: Response) {
   res.json({ contacts: await findContactHolders(branchId, query) });
 }
 
-const regionWeightSchema = z.object({ region: z.string().min(1).max(200), weight: z.number().int().min(1).max(100) });
+const regionWeightSchema = z.object({ region: z.string().min(1).max(200), weight: z.number().int().min(0).max(100) });
 
 export async function listRegionWeightsHandler(req: Request, res: Response) {
   const branchId = await resolveBranchId(req);

@@ -92,6 +92,7 @@ const REGION_PATTERNS: [string, string][] = [
   ["ненецк(?:ий|ого) (?:ао|авт)", "Ненецкий автономный округ"],
   ["еврейск", "Еврейская автономная область"],
 ];
+export const KNOWN_REGIONS = new Set(REGION_PATTERNS.map(([, name]) => name));
 const PATTERNS = REGION_PATTERNS.map(([re, name]) => [new RegExp(re), name] as const);
 
 // "ул. Калужская" / "калужская ул" name a street, not a region.
