@@ -66,6 +66,8 @@ model Branch {
   // "Частота регионов": region → 1..100, only the changed ones.
   regionWeights Json @default("{}")
   callWindowsEnabled Boolean @default(true)
+  // Don't hand out contacts that have neither a region nor an address.
+  skipNoLocation     Boolean @default(false)
   // Per-branch override for the DaData API key used by the "ИНН ЮЛ →
   // название организации" lookup on the call card. Falls back to the
   // DADATA_API_KEY env var when unset.

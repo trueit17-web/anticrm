@@ -19,6 +19,7 @@ import {
   resetRegionWeightsHandler,
   findContactHoldersHandler,
   setCallWindowsHandler,
+  setSkipNoLocationHandler,
   claimContactHandler,
   cleanAddressHandler,
   claimNextHandler,
@@ -95,6 +96,7 @@ contactsRouter.get(
   asyncHandler(exportBatchHandler)
 );
 contactsRouter.patch("/call-windows", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(setCallWindowsHandler));
+contactsRouter.patch("/skip-no-location", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(setSkipNoLocationHandler));
 contactsRouter.get("/region-summary", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(regionSummaryHandler));
 contactsRouter.delete(
   "/batches/:id",

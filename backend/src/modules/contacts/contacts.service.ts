@@ -25,6 +25,7 @@ const batchInclude = {
 
 const contactInclude = {
   claimedBy: { select: { id: true, fullName: true } },
+  batch: { select: { fileName: true } },
 } satisfies Prisma.ContactInclude;
 
 export type ContactBatchWithUploader = Prisma.ContactBatchGetPayload<{ include: typeof batchInclude }>;
@@ -206,9 +207,36 @@ async function userBatchScope(
 // it are handed out (in turns, see nextInRotation). Switching batches on and off
 // changes what the whole branch calls through; contacts already claimed from
 // the previous batch stay with their managers until resolved.
+// A region, or an address column in the flattened extraInfo.
+const WITH_LOCATION: Prisma.ContactWhereInput = {
+  OR: [
+    { region: { not: null } },
+    ...["адрес:", "адреса:", "адрес клиента:", "адреса клиента:", "address:"].map((label) => ({
+      extraInfo: { contains: label, mode: "insensitive" as const },
+    })),
+  ],
+};
+
+interface QueueSettings {
+  windowsEnabled: boolean;
+  skipNoLocation: boolean;
+}
+
+async function getQueueSettings(branchId: number): Promise<QueueSettings> {
+  const b = await prisma.branch.findUnique({
+    where: { id: branchId },
+    select: { callWindowsEnabled: true, skipNoLocation: true },
+  });
+  return { windowsEnabled: b?.callWindowsEnabled ?? true, skipNoLocation: b?.skipNoLocation ?? false };
+}
+
+export async function setSkipNoLocation(branchId: number, skipNoLocation: boolean) {
+  await prisma.branch.update({ where: { id: branchId }, data: { skipNoLocation } });
+}
+
 function visibleQueueWhere(
   batchScope: Prisma.ContactBatchWhereInput,
-  windowsEnabled: boolean
+  { windowsEnabled, skipNoLocation }: QueueSettings
 ): Prisma.ContactWhereInput {
   return {
     status: ContactStatus.NEW,
@@ -217,6 +245,7 @@ function visibleQueueWhere(
     // not classified yet, treated as unrestricted) — unless the branch has
     // the automatic switching turned off.
     ...(windowsEnabled ? { OR: [{ timeGroup: { in: openGroups() } }, { timeGroup: null }] } : {}),
+    ...(skipNoLocation ? { AND: [WITH_LOCATION] } : {}),
   };
 }
 
@@ -312,9 +341,9 @@ export async function setBatchActive(id: number, branchId: number, active: boole
 export const QUEUE_LIMIT = 3000;
 
 export async function listQueue(branchId: number, userId: number) {
-  const windowsEnabled = await getCallWindowsEnabled(branchId);
+  const settings = await getQueueSettings(branchId);
   return prisma.contact.findMany({
-    where: visibleQueueWhere(await userBatchScope(prisma, branchId, userId), windowsEnabled),
+    where: visibleQueueWhere(await userBatchScope(prisma, branchId, userId), settings),
     include: contactInclude,
     orderBy: { createdAt: "asc" },
     take: QUEUE_LIMIT,
@@ -404,14 +433,14 @@ export function listMine(branchId: number, userId: number) {
 // Takes the same batch lock deleteBatch does, so a claim can't land in the
 // gap between deleteBatch's active-contact check and its actual delete.
 export async function claimContact(id: number, branchId: number, userId: number, client: string | null) {
-  const windowsEnabled = await getCallWindowsEnabled(branchId);
+  const settings = await getQueueSettings(branchId);
   return prisma.$transaction(async (tx) => {
     const target = await tx.contact.findFirst({ where: { id, batch: availableBatch(branchId) }, select: { batchId: true } });
     if (!target) return null;
     await lockBatch(tx, target.batchId);
 
     const result = await tx.contact.updateMany({
-      where: { id, ...visibleQueueWhere(await userBatchScope(tx, branchId, userId), windowsEnabled) },
+      where: { id, ...visibleQueueWhere(await userBatchScope(tx, branchId, userId), settings) },
       data: { status: ContactStatus.IN_PROGRESS, branchId, claimedById: userId, claimedClient: client, claimedAt: new Date() },
     });
     if (result.count === 0) return null;
@@ -472,7 +501,7 @@ async function nextInRotation(tx: Prisma.TransactionClient, where: Prisma.Contac
 const ABANDONED_CLAIM_MS = 12 * 60 * 60 * 1000;
 
 export async function claimNext(branchId: number, userId: number, client: string | null) {
-  const windowsEnabled = await getCallWindowsEnabled(branchId);
+  const settings = await getQueueSettings(branchId);
   return prisma.$transaction(async (tx) => {
     await lockUserClaim(tx, userId);
 
@@ -503,7 +532,7 @@ export async function claimNext(branchId: number, userId: number, client: string
 
     const scope = await userBatchScope(tx, branchId, userId);
     for (let attempt = 0; attempt < 5; attempt++) {
-      const next = await nextInRotation(tx, await pickRegion(tx, branchId, visibleQueueWhere(scope, windowsEnabled)));
+      const next = await nextInRotation(tx, await pickRegion(tx, branchId, visibleQueueWhere(scope, settings)));
       if (!next) return null;
       await lockBatch(tx, next.batchId);
 
@@ -912,8 +941,17 @@ export async function getRegionSummary(branchId: number) {
     byGroup.set(group, rows);
   }
 
+  const activeWaiting: Prisma.ContactWhereInput = {
+    status: ContactStatus.NEW,
+    batch: { isActive: true, branchIds: { has: branchId } },
+  };
   return {
     enabled: await getCallWindowsEnabled(branchId),
+    skipNoLocation: (await getQueueSettings(branchId)).skipNoLocation,
+    // Waiting in the active bases with neither a region nor an address.
+    noLocation:
+      (await prisma.contact.count({ where: activeWaiting })) -
+      (await prisma.contact.count({ where: { AND: [activeWaiting, WITH_LOCATION] } })),
     groups: CALL_WINDOWS.map((w) => {
       const rows = [...(byGroup.get(w.group)?.values() ?? [])].sort((a, b) => b.total - a.total);
       return {

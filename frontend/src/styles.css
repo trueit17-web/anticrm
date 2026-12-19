@@ -4293,3 +4293,10 @@ body:has(.call-overlay) .page-header-bar {
 .conv-rate--ndz {
   margin-left: 0;
 }
+
+.call-card-batch {
+  margin: 8px 0 0;
+  font-size: 12px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

@@ -360,6 +360,7 @@ export const CONTACT_STATUS_LABELS: Record<ContactStatus, string> = {
 };
 
 export interface Contact {
+  batch?: { fileName: string };
   region: string | null;
   id: number;
   phone: string;

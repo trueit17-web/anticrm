@@ -1,0 +1,1 @@
+ALTER TABLE "Branch" ADD COLUMN "skipNoLocation" BOOLEAN NOT NULL DEFAULT false;

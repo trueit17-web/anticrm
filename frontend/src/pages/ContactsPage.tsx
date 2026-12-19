@@ -374,15 +374,19 @@ function RegionSummarySection({ reloadKey, onToggled }: { reloadKey: unknown; on
   const [groups, setGroups] = useState<RegionSummaryGroup[]>([]);
   const [enabled, setEnabled] = useState(true);
   const [switching, setSwitching] = useState(false);
+  const [skipNoLocation, setSkipNoLocation] = useState(false);
+  const [noLocation, setNoLocation] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     api
-      .get<{ enabled: boolean; groups: RegionSummaryGroup[] }>("/contacts/region-summary")
+      .get<{ enabled: boolean; skipNoLocation: boolean; noLocation: number; groups: RegionSummaryGroup[] }>("/contacts/region-summary")
       .then((res) => {
         setGroups(res.groups);
         setEnabled(res.enabled);
+        setSkipNoLocation(res.skipNoLocation);
+        setNoLocation(res.noLocation);
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : "Не удалось загрузить сводку"));
   }, [reloadKey]);
@@ -393,6 +397,20 @@ function RegionSummarySection({ reloadKey, onToggled }: { reloadKey: unknown; on
     try {
       await api.patch("/contacts/call-windows", { enabled: next });
       setEnabled(next);
+      onToggled();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Не удалось переключить");
+    } finally {
+      setSwitching(false);
+    }
+  }
+
+  async function handleSkipNoLocation(next: boolean) {
+    setSwitching(true);
+    setError(null);
+    try {
+      await api.patch("/contacts/skip-no-location", { enabled: next });
+      setSkipNoLocation(next);
       onToggled();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Не удалось переключить");
@@ -417,6 +435,15 @@ function RegionSummarySection({ reloadKey, onToggled }: { reloadKey: unknown; on
       <label className="region-switch">
         <input type="checkbox" checked={enabled} disabled={switching} onChange={(e) => handleToggle(e.target.checked)} />
         Автоматически включать регионы по времени
+      </label>
+      <label className="region-switch">
+        <input
+          type="checkbox"
+          checked={skipNoLocation}
+          disabled={switching}
+          onChange={(e) => handleSkipNoLocation(e.target.checked)}
+        />
+        Не выдавать контакты без региона и адреса (в активных базах таких: {noLocation})
       </label>
       <p className="muted">
         {enabled

@@ -19,6 +19,7 @@ import {
   searchOwnContacts,
   findContactHolders,
   setCallWindowsEnabled,
+  setSkipNoLocation,
   claimContact,
   claimNext,
   convertToAppeal,
@@ -132,6 +133,17 @@ export async function setCallWindowsHandler(req: Request, res: Response) {
   const parsed = windowsSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
   await setCallWindowsEnabled(branchId, parsed.data.enabled);
+  res.status(204).send();
+}
+
+export async function setSkipNoLocationHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) {
+    return res.status(400).json({ error: "Выберите филиал" });
+  }
+  const parsed = windowsSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
+  await setSkipNoLocation(branchId, parsed.data.enabled);
   res.status(204).send();
 }
 

@@ -558,6 +558,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
                 {submitting ? "..." : "Передать"}
               </button>
             </div>
+            {contact.batch && <p className="muted call-card-batch">База: {contact.batch.fileName}</p>}
           </>
         )}
       </div>
