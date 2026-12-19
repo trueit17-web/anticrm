@@ -539,6 +539,12 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
                 <button type="button" className="secondary" onClick={() => handleOutcome("OPER")} disabled={submitting}>
                   Опер
                 </button>
+                <button type="button" className="secondary" onClick={() => handleOutcome("WRONG_PERSON")} disabled={submitting}>
+                  Не тот человек
+                </button>
+                <button type="button" className="secondary" onClick={() => handleOutcome("REGION")} disabled={submitting}>
+                  Регион
+                </button>
                 <button type="button" className="secondary" onClick={() => setShowCallback((v) => !v)} disabled={submitting}>
                   Перезвонить
                 </button>

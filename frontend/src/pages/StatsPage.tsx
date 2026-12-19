@@ -579,7 +579,7 @@ function percent(value: number, total: number): string {
 
 // Columns of the per-manager table that are dispositions, in table order.
 const OUTCOME_KEYS = [
-  "reached", "notReached", "answeringMachine", "notPushed", "skipOnCode", "lep", "skipImmediate", "oper",
+  "reached", "notReached", "answeringMachine", "notPushed", "skipOnCode", "lep", "skipImmediate", "oper", "wrongPerson", "region",
 ] as const;
 
 // Horizontal proportion bar of the period's final dispositions — a quick read
@@ -595,6 +595,8 @@ function ConversionBar({ stats }: { stats: ContactRangeStats }) {
     { key: "lep", label: "ЛЭП", value: stats.lep },
     { key: "skipImmediate", label: "Скип сразу", value: stats.skipImmediate },
     { key: "oper", label: "Опер", value: stats.oper },
+    { key: "wrongPerson", label: "Не тот человек", value: stats.wrongPerson },
+    { key: "region", label: "Регион", value: stats.region },
   ] as const;
 
   const total = segments.reduce((sum, s) => sum + s.value, 0);
@@ -649,28 +651,32 @@ function ManagerCallTable({ rows }: { rows: ContactManagerStat[] }) {
     <div className="table-scroll">
       <table className="appeals-table stats-manager-table">
         <colgroup>
-          <col style={{ width: "19%" }} />
-          <col style={{ width: "9%" }} />
-          <col style={{ width: "9%" }} />
-          <col style={{ width: "9%" }} />
-          <col style={{ width: "9%" }} />
-          <col style={{ width: "9%" }} />
-          <col style={{ width: "9%" }} />
-          <col style={{ width: "9%" }} />
-          <col style={{ width: "9%" }} />
-          <col style={{ width: "9%" }} />
+          <col style={{ width: "17%" }} />
+          <col style={{ width: "7.5%" }} />
+          <col style={{ width: "7.5%" }} />
+          <col style={{ width: "7.5%" }} />
+          <col style={{ width: "7.5%" }} />
+          <col style={{ width: "7.5%" }} />
+          <col style={{ width: "7.5%" }} />
+          <col style={{ width: "7.5%" }} />
+          <col style={{ width: "7.5%" }} />
+          <col style={{ width: "7.5%" }} />
+          <col style={{ width: "7.5%" }} />
+          <col style={{ width: "7.5%" }} />
         </colgroup>
         <thead>
           <tr>
             <th>Менеджер</th>
             <th className="col-num" title="Переведено в трубку">Передал</th>
-            <th className="col-num">Недозвон</th>
+            <th className="col-num" title="Недозвон">НДЗ</th>
             <th className="col-num">АО</th>
             <th className="col-num" title="Недожал">Недож.</th>
             <th className="col-num" title="Скип на коде">Скип</th>
             <th className="col-num">ЛЭП</th>
             <th className="col-num">Скип сразу</th>
             <th className="col-num">Опер</th>
+            <th className="col-num" title="Не тот человек">Не тот</th>
+            <th className="col-num">Регион</th>
             <th className="col-num" title="Всего взято в работу за период">Всего</th>
           </tr>
         </thead>
@@ -697,6 +703,8 @@ function ManagerCallTable({ rows }: { rows: ContactManagerStat[] }) {
               <td className="col-num">{r.lep || "—"}</td>
               <td className="col-num">{r.skipImmediate || "—"}</td>
               <td className="col-num">{r.oper || "—"}</td>
+              <td className="col-num">{r.wrongPerson || "—"}</td>
+              <td className="col-num">{r.region || "—"}</td>
               <td className="col-num stat-total">{r.total}</td>
             </tr>
                 {open && (
@@ -883,6 +891,8 @@ function CallStatsSection({ stats }: { stats: ContactRangeStats }) {
         <Kpi value={stats.lep} label="ЛЭП" sub="за период" accent="muted" />
         <Kpi value={stats.skipImmediate} label="скип сразу" sub="за период" accent="muted" />
         <Kpi value={stats.oper} label="опер" sub="за период" accent="muted" />
+        <Kpi value={stats.wrongPerson} label="не тот человек" sub="за период" accent="muted" />
+        <Kpi value={stats.region} label="регион" sub="за период" accent="muted" />
         <Kpi value={stats.queueTotal} label="всего в базе" sub="контактов филиала" accent="gold" />
       </div>
 

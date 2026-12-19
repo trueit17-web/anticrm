@@ -554,6 +554,8 @@ const OUTCOME_STATUSES: ContactStatus[] = [
   ContactStatus.LEP,
   ContactStatus.SKIP_IMMEDIATE,
   ContactStatus.OPER,
+  ContactStatus.WRONG_PERSON,
+  ContactStatus.REGION,
 ];
 
 // A result can be set, or changed later from «Мои номера», on anything the
@@ -659,6 +661,8 @@ export interface ContactManagerStat {
   lep: number;
   skipImmediate: number;
   oper: number;
+  wrongPerson: number;
+  region: number;
   // Every contact this manager took into work during the period, including
   // ones still IN_PROGRESS — sum of all dispositions plus in-progress.
   total: number;
@@ -683,6 +687,8 @@ export interface ContactRangeStats {
   lep: number;
   skipImmediate: number;
   oper: number;
+  wrongPerson: number;
+  region: number;
   // Contacts with a final disposition (everything except NEW/IN_PROGRESS/
   // CALLBACK, which aren't "done"). Denominator of the conversion rate.
   handled: number;
@@ -724,6 +730,8 @@ export async function getContactStatsForRange(
   const lep = rangeCount(ContactStatus.LEP);
   const skipImmediate = rangeCount(ContactStatus.SKIP_IMMEDIATE);
   const oper = rangeCount(ContactStatus.OPER);
+  const wrongPerson = rangeCount(ContactStatus.WRONG_PERSON);
+  const region = rangeCount(ContactStatus.REGION);
 
   const liveCount = (s: ContactStatus) => liveGroups.find((g) => g.status === s)?._count._all ?? 0;
   const queueTotal = liveGroups.reduce((sum, g) => sum + g._count._all, 0);
@@ -759,6 +767,8 @@ export async function getContactStatsForRange(
         lep: 0,
         skipImmediate: 0,
         oper: 0,
+        wrongPerson: 0,
+        region: 0,
         total: 0,
       };
     const c = g._count._all;
@@ -772,6 +782,8 @@ export async function getContactStatsForRange(
     else if (g.status === ContactStatus.LEP) stat.lep += c;
     else if (g.status === ContactStatus.SKIP_IMMEDIATE) stat.skipImmediate += c;
     else if (g.status === ContactStatus.OPER) stat.oper += c;
+    else if (g.status === ContactStatus.WRONG_PERSON) stat.wrongPerson += c;
+    else if (g.status === ContactStatus.REGION) stat.region += c;
     // IN_PROGRESS contacts claimed in the period count toward `total` only.
     stat.total += c;
     statByManager.set(g.claimedById, stat);
@@ -795,7 +807,9 @@ export async function getContactStatsForRange(
     lep,
     skipImmediate,
     oper,
-    handled: reached + notReached + declined + answeringMachine + notPushed + skipOnCode + lep + skipImmediate + oper,
+    wrongPerson,
+    region,
+    handled: reached + notReached + declined + answeringMachine + notPushed + skipOnCode + lep + skipImmediate + oper + wrongPerson + region,
     byManager,
   };
 }

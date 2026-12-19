@@ -47,6 +47,8 @@ enum ContactStatus {
   LEP // ЛЭП
   SKIP_IMMEDIATE // Скип сразу
   OPER // Опер
+  WRONG_PERSON // Не тот человек
+  REGION // Регион
 }
 
 model Branch {

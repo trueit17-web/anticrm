@@ -1,0 +1,2 @@
+ALTER TYPE "ContactStatus" ADD VALUE 'WRONG_PERSON';
+ALTER TYPE "ContactStatus" ADD VALUE 'REGION';

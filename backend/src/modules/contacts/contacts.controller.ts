@@ -198,7 +198,7 @@ export async function claimNextHandler(req: Request, res: Response) {
 }
 
 const outcomeSchema = z.object({
-  status: z.enum(["NOT_REACHED", "DECLINED", "CALLBACK", "ANSWERING_MACHINE", "NOT_PUSHED", "SKIP_ON_CODE", "LEP", "SKIP_IMMEDIATE", "OPER"]),
+  status: z.enum(["NOT_REACHED", "DECLINED", "CALLBACK", "ANSWERING_MACHINE", "NOT_PUSHED", "SKIP_ON_CODE", "LEP", "SKIP_IMMEDIATE", "OPER", "WRONG_PERSON", "REGION"]),
   resultNote: z.string().nullable().optional(),
   callbackAt: z.string().datetime().optional(),
 });
@@ -333,6 +333,8 @@ export async function getContactStatsHandler(req: Request, res: Response) {
       lep: 0,
       skipImmediate: 0,
       oper: 0,
+      wrongPerson: 0,
+      region: 0,
       handled: 0,
       byManager: [],
     });

@@ -338,7 +338,9 @@ export type ContactStatus =
   | "SKIP_ON_CODE"
   | "LEP"
   | "SKIP_IMMEDIATE"
-  | "OPER";
+  | "OPER"
+  | "WRONG_PERSON"
+  | "REGION";
 
 export const CONTACT_STATUS_LABELS: Record<ContactStatus, string> = {
   NEW: "Новый",
@@ -353,6 +355,8 @@ export const CONTACT_STATUS_LABELS: Record<ContactStatus, string> = {
   LEP: "ЛЭП",
   SKIP_IMMEDIATE: "Скип сразу",
   OPER: "Опер",
+  WRONG_PERSON: "Не тот человек",
+  REGION: "Регион",
 };
 
 export interface Contact {
@@ -409,6 +413,8 @@ export interface ContactManagerStat {
   lep: number;
   skipImmediate: number;
   oper: number;
+  wrongPerson: number;
+  region: number;
   total: number;
 }
 
@@ -426,6 +432,8 @@ export interface ContactRangeStats {
   lep: number;
   skipImmediate: number;
   oper: number;
+  wrongPerson: number;
+  region: number;
   handled: number;
   byManager: ContactManagerStat[];
 }

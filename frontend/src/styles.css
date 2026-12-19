@@ -4269,3 +4269,27 @@ body:has(.call-overlay) .page-header-bar {
   font-size: 12px;
   opacity: 0.75;
 }
+
+.conv-seg--wrongPerson,
+.conv-dot--wrongPerson {
+  background: #5b5f97;
+}
+
+.conv-seg--region,
+.conv-dot--region {
+  background: #a0785a;
+}
+
+/* Twelve columns: keep header words whole. */
+.stats-manager-table th {
+  padding-left: 4px;
+  padding-right: 6px;
+  font-size: 10px;
+  letter-spacing: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.conv-rate--ndz {
+  margin-left: 0;
+}
