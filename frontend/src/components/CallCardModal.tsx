@@ -48,6 +48,9 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
   const [orgManagerName, setOrgManagerName] = useState<string | null>(null);
   const [orgLoading, setOrgLoading] = useState(false);
   const [sfrAddress, setSfrAddress] = useState<string | null>(null);
+  // Further offices in the same town / district, and how the match was made.
+  const [sfrOthers, setSfrOthers] = useState<string[]>([]);
+  const [sfrBy, setSfrBy] = useState<"city" | "district" | null>(null);
   const [cleanedAddress, setCleanedAddress] = useState<string | null>(null);
   const [sfrLoading, setSfrLoading] = useState(false);
 
@@ -87,19 +90,22 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
       });
   }
 
-  function lookupSfr(address: string, region: string | null, generation: number) {
+  function lookupSfr(address: string, region: string | null, cell: string | null, generation: number) {
     setSfrLoading(true);
     const controller = new AbortController();
     abortControllers.current.push(controller);
     const regionParam = region ? `&region=${encodeURIComponent(region)}` : "";
+    const cellParam = cell ? `&cell=${encodeURIComponent(cell.slice(0, 600))}` : "";
     api
-      .get<{ address: string | null }>(
-        `/contacts/social-fund-offices/lookup?address=${encodeURIComponent(address)}${regionParam}`,
+      .get<{ address: string | null; others?: string[]; by?: "city" | "district" }>(
+        `/contacts/social-fund-offices/lookup?address=${encodeURIComponent(address)}${regionParam}${cellParam}`,
         { signal: controller.signal }
       )
       .then((res) => {
         if (generation !== requestGeneration.current) return;
         setSfrAddress(res.address);
+        setSfrOthers(res.others ?? []);
+        setSfrBy(res.by ?? null);
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
@@ -127,6 +133,8 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
     setOrgManagerName(null);
     setOrgLoading(false);
     setSfrAddress(null);
+    setSfrOthers([]);
+    setSfrBy(null);
     setSfrLoading(false);
     setCleanedAddress(null);
     setShowCallback(false);
@@ -147,6 +155,9 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
           // still overwrite it before pressing "Передать".
           if (depositTotal) setDep(depositTotal);
           if (inn) lookupOrg(inn, generation);
+          // The stored region is judged by the main address; the column may
+          // say "Несколько регионов".
+          const sfrRegion = res.contact.region ?? region;
           const normalized = address ? normalizeAddress(address, district) : null;
           if (address && normalized?.unclear) {
             // Region and district give DaData the context the address lacks.
@@ -156,13 +167,12 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
               .then((cleaned) => {
                 if (generation !== requestGeneration.current) return;
                 setCleanedAddress(cleaned.address);
-                if (cleaned.address) lookupSfr(cleaned.address, region, generation);
-                else lookupSfr(normalized.main, region, generation);
+                lookupSfr(cleaned.address ?? normalized.main, sfrRegion, address, generation);
               })
               .catch(() => {
-                if (generation === requestGeneration.current) lookupSfr(normalized.main, region, generation);
+                if (generation === requestGeneration.current) lookupSfr(normalized.main, sfrRegion, address, generation);
               });
-          } else if (address || region) lookupSfr(normalized?.main ?? "", region, generation);
+          } else if (address || region) lookupSfr(normalized?.main ?? "", sfrRegion, address, generation);
         }
       })
       .catch((err) => {
@@ -398,6 +408,22 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
                           <div>
                             <strong>Соц. фонд (СФР): </strong>
                             {sfrLoading ? "Поиск..." : sfrAddress || "Не найден"}
+                            {!sfrLoading && sfrAddress && (
+                              <>
+                                <CopyButton text={sfrAddress} label="Скопировать адрес СФР" />
+                                <span className="muted">
+                                  {sfrBy === "city" ? "" : sfrBy === "district" ? " (по району)" : " (областное)"}
+                                </span>
+                              </>
+                            )}
+                            {!sfrLoading && sfrOthers.length > 0 && (
+                              <details className="call-card-other-addresses">
+                                <summary>Другие отделения {sfrBy === "district" ? "района" : "в городе"}: {sfrOthers.length}</summary>
+                                {sfrOthers.map((other) => (
+                                  <div key={other}>{other}</div>
+                                ))}
+                              </details>
+                            )}
                           </div>
                         </>
                       )}

@@ -356,6 +356,7 @@ export const CONTACT_STATUS_LABELS: Record<ContactStatus, string> = {
 };
 
 export interface Contact {
+  region: string | null;
   id: number;
   phone: string;
   fullName: string | null;

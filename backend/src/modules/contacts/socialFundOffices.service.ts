@@ -1,6 +1,7 @@
 import { prisma } from "../../lib/prisma";
 import { extractCity } from "../../utils/extractCity";
 import { findCapitalForRegion } from "../../utils/regionCapitals";
+import { findNearestSfr } from "../../utils/sfrOffices";
 import { stripPostalIndex } from "../../utils/stripPostalIndex";
 
 // The DB's @unique on `city` is case-sensitive, so "Москва" and "москва"
@@ -98,8 +99,16 @@ async function findOfficeByCity(city: string) {
 // coming back empty.
 export async function lookupSocialFundAddress(
   rawAddress: string,
-  regionHint?: string
-): Promise<{ city: string | null; address: string | null }> {
+  regionHint?: string,
+  cell?: string
+): Promise<{ city: string | null; address: string | null; others?: string[]; by?: "city" | "district" }> {
+  const nearest = findNearestSfr(rawAddress, regionHint, cell);
+  if (nearest) {
+    const [address, ...others] = nearest.addresses;
+    return { city: null, address, others: others.slice(0, 9), by: nearest.by };
+  }
+
+  // Not in the collected list: the admin-curated table, then the regional one.
   const city = extractCity(rawAddress);
   if (city) {
     const office = await findOfficeByCity(city);

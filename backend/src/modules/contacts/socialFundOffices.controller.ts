@@ -92,14 +92,18 @@ export async function deleteSocialFundOfficeHandler(req: Request, res: Response)
 
 // `address` may be empty when the contact only has a "Регион" field —
 // lookupSocialFundAddress falls back to the region hint in that case.
-const lookupSchema = z.object({ address: z.string().optional(), region: z.string().optional() });
+const lookupSchema = z.object({
+  address: z.string().optional(),
+  region: z.string().optional(),
+  cell: z.string().max(600).optional(),
+});
 
 export async function lookupSocialFundOfficeHandler(req: Request, res: Response) {
   const parsed = lookupSchema.safeParse(req.query);
   if (!parsed.success) {
     return res.status(400).json({ error: "Укажите адрес или регион" });
   }
-  const result = await lookupSocialFundAddress(parsed.data.address ?? "", parsed.data.region);
+  const result = await lookupSocialFundAddress(parsed.data.address ?? "", parsed.data.region, parsed.data.cell);
   res.json(result);
 }
 
