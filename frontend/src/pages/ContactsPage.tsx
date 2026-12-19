@@ -138,7 +138,10 @@ function BatchesSection({ batches, branches, loading, error, onDeleted }: {
       .catch((err) => setActivateError(err instanceof ApiError ? err.message : "Не удалось загрузить пользователей"));
   }, []);
 
-  async function handleUsers(id: number, change: { restricted: boolean } | { userId: number; selected: boolean }) {
+  async function handleUsers(
+    id: number,
+    change: { restricted: boolean } | { userId: number; selected: boolean } | { includeAssigned: boolean }
+  ) {
     setActivateError(null);
     try {
       await api.patch(`/contacts/batches/${id}/users`, change);
@@ -244,6 +247,18 @@ function BatchesSection({ batches, branches, loading, error, onDeleted }: {
                         {b.restrictedToUsers ? "Открыть всем" : "Убрать у всех и выбрать"}
                       </button>
                     </span>
+                    {!b.restrictedToUsers && (
+                      <span className="batch-branches">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={b.includeAssigned}
+                            onChange={(e) => handleUsers(b.id, { includeAssigned: e.target.checked })}
+                          />
+                          Выдавать и тем, у кого есть свои базы
+                        </label>
+                      </span>
+                    )}
                     {b.restrictedToUsers && (
                       <span className="batch-branches">
                         {staff

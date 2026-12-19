@@ -401,6 +401,7 @@ export async function setBatchBranchesHandler(req: Request, res: Response) {
 
 const batchUsersSchema = z.union([
   z.object({ restricted: z.boolean() }).strict(),
+  z.object({ includeAssigned: z.boolean() }).strict(),
   z.object({ userId: z.number().int(), selected: z.boolean() }).strict(),
 ]);
 

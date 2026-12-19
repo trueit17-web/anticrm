@@ -184,8 +184,8 @@ function availableBatch(branchId: number): Prisma.ContactBatchWhereInput {
 }
 
 // Which of the branch's bases this user is fed from. A user named on at least
-// one active base gets only the bases assigned to them; everyone else gets the
-// bases open to all.
+// one active base gets the bases assigned to them plus the open ones marked
+// includeAssigned; everyone else gets all the bases open to all.
 async function userBatchScope(
   db: Prisma.TransactionClient,
   branchId: number,
@@ -197,7 +197,8 @@ async function userBatchScope(
     userIds: { has: userId },
   };
   const hasAssigned = (await db.contactBatch.count({ where: { ...assigned, isActive: true } })) > 0;
-  return hasAssigned ? assigned : { ...availableBatch(branchId), restrictedToUsers: false };
+  const open = { ...availableBatch(branchId), restrictedToUsers: false };
+  return hasAssigned ? { OR: [assigned, { ...open, includeAssigned: true }] } : open;
 }
 
 // One shared queue per branch: contacts of all the active batches available to
@@ -244,13 +245,17 @@ export async function setBatchBranches(id: number, branchId: number, branchIds: 
 export async function setBatchUsers(
   id: number,
   branchId: number,
-  change: { restricted: boolean } | { userId: number; selected: boolean },
+  change: { restricted: boolean } | { userId: number; selected: boolean } | { includeAssigned: boolean },
   allowed: number[]
 ) {
   return prisma.$transaction(async (tx) => {
     await lockBatch(tx, id);
     const batch = await tx.contactBatch.findFirst({ where: { id, branchId }, select: { userIds: true } });
     if (!batch) return { ok: false as const, error: "not_found" as const };
+    if ("includeAssigned" in change) {
+      await tx.contactBatch.update({ where: { id }, data: { includeAssigned: change.includeAssigned } });
+      return { ok: true as const };
+    }
     if ("restricted" in change) {
       await tx.contactBatch.update({ where: { id }, data: { restrictedToUsers: change.restricted, userIds: [] } });
       return { ok: true as const };

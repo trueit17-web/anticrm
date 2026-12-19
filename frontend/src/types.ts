@@ -374,6 +374,7 @@ export interface ContactBatch {
   branchIds: number[];
   restrictedToUsers: boolean;
   userIds: number[];
+  includeAssigned: boolean;
   id: number;
   fileName: string;
   totalCount: number;
