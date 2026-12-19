@@ -15,6 +15,7 @@ import {
 } from "../../utils/callWindows";
 import { isExcludedRegion } from "../../utils/addressRegion";
 import { formatName } from "../../utils/formatName";
+import { pickRegion } from "./regionWeights";
 import ExcelJS from "exceljs";
 import { normalizePhone } from "../../utils/normalizePhone";
 
@@ -495,7 +496,7 @@ export async function claimNext(branchId: number, userId: number, client: string
 
     const scope = await userBatchScope(tx, branchId, userId);
     for (let attempt = 0; attempt < 5; attempt++) {
-      const next = await nextInRotation(tx, visibleQueueWhere(scope, windowsEnabled));
+      const next = await nextInRotation(tx, await pickRegion(tx, branchId, visibleQueueWhere(scope, windowsEnabled)));
       if (!next) return null;
       await lockBatch(tx, next.batchId);
 

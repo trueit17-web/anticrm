@@ -14,6 +14,9 @@ import {
   listBatchUsersHandler,
   postponeContactHandler,
   searchContactsHandler,
+  listRegionWeightsHandler,
+  setRegionWeightHandler,
+  resetRegionWeightsHandler,
   findContactHoldersHandler,
   setCallWindowsHandler,
   claimContactHandler,
@@ -153,6 +156,9 @@ contactsRouter.get(
   requireRole(Role.ADMIN, Role.SUPERADMIN),
   asyncHandler(findContactHoldersHandler)
 );
+contactsRouter.get("/region-weights", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(listRegionWeightsHandler));
+contactsRouter.patch("/region-weights", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(setRegionWeightHandler));
+contactsRouter.delete("/region-weights", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(resetRegionWeightsHandler));
 contactsRouter.get(
   "/search",
   requireRole(Role.MANAGER, Role.ADMIN, Role.SUPERADMIN),

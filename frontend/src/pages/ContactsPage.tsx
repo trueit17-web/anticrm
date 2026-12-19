@@ -2,7 +2,7 @@ import { ChangeEvent, Fragment, FormEvent, useCallback, useEffect, useMemo, useR
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { api, ApiError, getActiveBranchId } from "../api/client";
-import { Branch, Contact, ContactBatch, PetConfig, RegionSummaryGroup, SocialFundOffice } from "../types";
+import { Branch, Contact, ContactBatch, RegionSummaryGroup, SocialFundOffice } from "../types";
 import { parseExtraInfo } from "../lib/contactExtraInfo";
 import { ContactFinder } from "../components/ContactFinder";
 import { formatMoney } from "../lib/money";
@@ -10,7 +10,7 @@ import { BranchSwitcher } from "../components/BranchSwitcher";
 import { IconBack, IconCheck, IconTrash, IconX } from "../components/icons";
 import { InnModule } from "../components/inn/InnModule";
 import { EmployeeNameButton } from "../components/EmployeeCard";
-import { PetContactsAssistant } from "../components/pet/PetContactsAssistant";
+import { RegionWeights } from "../components/RegionWeights";
 import { AppShell } from "../components/shell/AppShell";
 
 function formatDateTime(iso: string): string {
@@ -190,9 +190,20 @@ function BatchesSection({ batches, branches, loading, error, onDeleted }: {
       {error && <p className="error-text">{error}</p>}
       {!loading && !error && activeBatches.length === 0 && <p className="muted">Баз пока нет.</p>}
       {!loading && !error && activeBatches.length > 0 && (
+        <div className="batch-columns">
+          {(
+            [
+              ["Активные", activeBatches.filter((b) => b.isActive)],
+              ["Неактивные", activeBatches.filter((b) => !b.isActive)],
+            ] as const
+          ).map(([title, list]) => (
+        <div key={title}>
+        <h3>
+          {title} ({list.length})
+        </h3>
         <div className="batches-scroll">
           <ul className="admin-option-list batch-list">
-            {activeBatches.map((b) => {
+            {list.map((b) => {
               const c = b.counts;
               const reached = c.REACHED ?? 0;
               const notReached = c.NOT_REACHED ?? 0;
@@ -320,6 +331,9 @@ function BatchesSection({ batches, branches, loading, error, onDeleted }: {
               );
             })}
           </ul>
+        </div>
+        </div>
+          ))}
         </div>
       )}
       {!loading && !error && archivedBatches.length > 0 && (
@@ -715,168 +729,20 @@ function SocialFundOfficesSection({ count, loading, error, onChanged }: {
 }
 
 // ---------------------------------------------------------------------------
-// Queue — grouped by organization ИНН, collapsible, sorted by deposit
-// ---------------------------------------------------------------------------
-
-const QUEUE_CAP = 3000;
-
-interface QueueRow {
-  contact: Contact;
-  dep: number | null;
-  depRaw: string | null;
-}
-interface InnGroup {
-  key: string;
-  inn: string | null;
-  rows: QueueRow[];
-  depSum: number;
-}
-
-function parseDeposit(raw: string | null): number | null {
-  if (!raw) return null;
-  const cleaned = raw.replace(/[^\d.,-]/g, "").replace(",", ".");
-  const n = parseFloat(cleaned);
-  return Number.isFinite(n) ? n : null;
-}
-
-// Group the whole queue by organization ИНН, biggest deposits first inside
-// each group, groups ordered by ИНН (contacts without one sink to a "Без ИНН"
-// group at the end).
-function buildInnGroups(queue: Contact[]): InnGroup[] {
-  const map = new Map<string, InnGroup>();
-  for (const c of queue) {
-    const info = parseExtraInfo(c.extraInfo);
-    const dep = parseDeposit(info.depositTotal);
-    const key = info.inn ?? "__none__";
-    let g = map.get(key);
-    if (!g) {
-      g = { key, inn: info.inn, rows: [], depSum: 0 };
-      map.set(key, g);
-    }
-    g.rows.push({ contact: c, dep, depRaw: info.depositTotal });
-    if (dep !== null) g.depSum += dep;
-  }
-  const groups = [...map.values()];
-  for (const g of groups) {
-    g.rows.sort((a, b) => (b.dep ?? -Infinity) - (a.dep ?? -Infinity));
-  }
-  groups.sort((a, b) => {
-    if (a.inn === null) return 1;
-    if (b.inn === null) return -1;
-    return a.inn.localeCompare(b.inn, undefined, { numeric: true });
-  });
-  return groups;
-}
-
-
-function QueueSection({ queue, loading, error, onClaimed }: {
-  queue: Contact[];
-  loading: boolean;
-  error: string | null;
-  onClaimed: () => void;
-}) {
-  const [claimingId, setClaimingId] = useState<number | null>(null);
-  const [claimError, setClaimError] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-
-  const groups = useMemo(() => buildInnGroups(queue), [queue]);
-
-  function toggle(key: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }
-
-  async function handleClaim(id: number) {
-    setClaimingId(id);
-    setClaimError(null);
-    try {
-      await api.post(`/contacts/${id}/claim`);
-      onClaimed();
-    } catch (err) {
-      setClaimError(err instanceof ApiError ? err.message : "Не удалось взять контакт");
-    } finally {
-      setClaimingId(null);
-    }
-  }
-
-  return (
-    <section className="stats-section">
-      <div className="queue-head">
-        <h2>Очередь</h2>
-        {!loading && !error && queue.length > 0 && (
-          <span className="muted">
-            {queue.length} контактов · {groups.length} орг.
-            {queue.length >= QUEUE_CAP ? ` (показаны первые ${QUEUE_CAP})` : ""}
-          </span>
-        )}
-      </div>
-      {loading && <p>Загрузка...</p>}
-      {error && <p className="error-text">{error}</p>}
-      {claimError && <p className="error-text">{claimError}</p>}
-      {!loading && !error && queue.length === 0 && <p className="empty-state">Очередь пуста.</p>}
-      {!loading && !error && groups.length > 0 && (
-        <div className="inn-groups">
-          {groups.map((g) => {
-            const isOpen = expanded.has(g.key);
-            return (
-              <div className={`inn-group${isOpen ? " open" : ""}`} key={g.key}>
-                <button type="button" className="inn-group-head" onClick={() => toggle(g.key)}>
-                  <span className="inn-caret">{isOpen ? "▾" : "▸"}</span>
-                  <span className="inn-label">{g.inn ? `ИНН ${g.inn}` : "Без ИНН"}</span>
-                  <span className="inn-meta muted">
-                    {g.rows.length} чел.
-                    {g.depSum > 0 ? ` · деп. ${formatMoney(g.depSum)}` : ""}
-                  </span>
-                </button>
-                {isOpen && (
-                  <div className="table-scroll">
-                    <table className="appeals-table table-auto contacts-table">
-                      <thead>
-                        <tr>
-                          <th>Телефон</th>
-                          <th>Имя</th>
-                          <th className="col-num">Деп.</th>
-                          <th></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {g.rows.map(({ contact: c, depRaw }) => (
-                          <tr key={c.id}>
-                            <td>{c.phone}</td>
-                            <td>{c.fullName || "—"}</td>
-                            <td className="col-num">{depRaw ? formatMoney(depRaw) : "—"}</td>
-                            <td>
-                              <button onClick={() => handleClaim(c.id)} disabled={claimingId === c.id}>
-                                {claimingId === c.id ? "..." : "Взять в работу"}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
+
+type ContactsTab = "bases" | "regions" | "lookup";
+
+const CONTACTS_TABS: [ContactsTab, string][] = [
+  ["bases", "Базы"],
+  ["regions", "Частота регионов"],
+  ["lookup", "Поиск и СФР"],
+];
 
 export function ContactsPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "ADMIN" || user?.role === "SUPERADMIN";
-  const canUpload = isAdmin;
 
   // Defaults to enabled so the page doesn't flash a "disabled" message while
   // /branches/mine is still loading — the backend enforces the flag anyway.
@@ -888,35 +754,22 @@ export function ContactsPage() {
   const [batchesLoading, setBatchesLoading] = useState(isAdmin);
   const [batchesError, setBatchesError] = useState<string | null>(null);
 
-  const [queue, setQueue] = useState<Contact[]>([]);
-  const [queueLoading, setQueueLoading] = useState(true);
-  const [queueError, setQueueError] = useState<string | null>(null);
+  const [tab, setTab] = useState<ContactsTab>(
+    () => (sessionStorage.getItem("contactsTab") as ContactsTab | null) ?? "bases"
+  );
 
   const [officesCount, setOfficesCount] = useState<number | null>(null);
   const [officesLoading, setOfficesLoading] = useState(isAdmin);
   const [officesError, setOfficesError] = useState<string | null>(null);
 
-  const [petConfig, setPetConfig] = useState<PetConfig | null>(null);
-
   function loadBatches() {
     if (!isAdmin) return;
-    setBatchesLoading(true);
     setBatchesError(null);
     api
       .get<{ batches: ContactBatch[] }>("/contacts/batches")
       .then((res) => setBatches(res.batches))
       .catch((err) => setBatchesError(err instanceof ApiError ? err.message : "Не удалось загрузить"))
       .finally(() => setBatchesLoading(false));
-  }
-
-  function loadQueue() {
-    setQueueLoading(true);
-    setQueueError(null);
-    api
-      .get<{ contacts: Contact[] }>("/contacts/queue")
-      .then((res) => setQueue(res.contacts))
-      .catch((err) => setQueueError(err instanceof ApiError ? err.message : "Не удалось загрузить"))
-      .finally(() => setQueueLoading(false));
   }
 
   function loadOffices() {
@@ -932,12 +785,7 @@ export function ContactsPage() {
 
   useEffect(() => {
     loadBatches();
-    loadQueue();
     loadOffices();
-    api
-      .get<PetConfig>("/pet/config")
-      .then((res) => setPetConfig(res))
-      .catch(() => {});
     api
       .get<{ branches: Branch[] }>("/branches/mine")
       .then((res) => {
@@ -957,14 +805,15 @@ export function ContactsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function handleClaimedOrChanged() {
-    loadQueue();
-    if (isAdmin) loadBatches();
-  }
 
   if (!user) return null;
 
   const isNewUi = user.uiVersion === "new";
+
+  function selectTab(next: ContactsTab) {
+    sessionStorage.setItem("contactsTab", next);
+    setTab(next);
+  }
 
   const pageBody = (
     <div className="page">
@@ -993,43 +842,59 @@ export function ContactsPage() {
         </p>
       ) : (
         <>
-          {(canUpload || isAdmin) && (
-            <div className="contacts-top-row">
-              {canUpload && <UploadSection onUploaded={handleClaimedOrChanged} />}
-              {isAdmin && (
-                <SocialFundOfficesSection
-                  count={officesCount}
-                  loading={officesLoading}
-                  error={officesError}
-                  onChanged={loadOffices}
-                />
-              )}
-            </div>
-          )}
-          {isAdmin && <ContactFinder />}
-
           {isAdmin ? (
             <>
-              <BatchesSection
-                batches={batches}
-                branches={myBranches}
-                loading={batchesLoading}
-                error={batchesError}
-                onDeleted={handleClaimedOrChanged}
-              />
-              <div className="contacts-main">
-                <div className="contacts-col-bases">
-                  <RegionSummarySection reloadKey={batches} onToggled={handleClaimedOrChanged} />
-                </div>
-                <div className="contacts-col-queue">
-                  <QueueSection queue={queue} loading={queueLoading} error={queueError} onClaimed={handleClaimedOrChanged} />
-                </div>
+              <div className="contacts-tabs" role="tablist">
+                {CONTACTS_TABS.map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === id}
+                    className={tab === id ? "" : "secondary"}
+                    onClick={() => selectTab(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
+              {tab === "bases" && (
+                <>
+                  <div className="contacts-top-row">
+                    <UploadSection onUploaded={loadBatches} />
+                  </div>
+                  <BatchesSection
+                    batches={batches}
+                    branches={myBranches}
+                    loading={batchesLoading}
+                    error={batchesError}
+                    onDeleted={loadBatches}
+                  />
+                </>
+              )}
+              {tab === "regions" && (
+                <div className="contacts-regions">
+                  <RegionWeights />
+                  <RegionSummarySection reloadKey={batches} onToggled={loadBatches} />
+                </div>
+              )}
+              {tab === "lookup" && (
+                <>
+                  <ContactFinder />
+                  <div className="contacts-top-row">
+                    <SocialFundOfficesSection
+                      count={officesCount}
+                      loading={officesLoading}
+                      error={officesError}
+                      onChanged={loadOffices}
+                    />
+                  </div>
+                </>
+              )}
             </>
           ) : (
-            <QueueSection queue={queue} loading={queueLoading} error={queueError} onClaimed={handleClaimedOrChanged} />
+            <p className="empty-state">Звонки выдаются по кнопке «Звонить!» на странице трубок.</p>
           )}
-          {petConfig?.enabled && <PetContactsAssistant queue={queue} config={petConfig} />}
         </>
       )}
     </div>

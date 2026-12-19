@@ -1,0 +1,65 @@
+import { ContactStatus, Prisma } from "@prisma/client";
+import { prisma } from "../../lib/prisma";
+import { regionsNamedIn } from "../../utils/addressRegion";
+
+// "Частота регионов": how often each region's contacts are handed out. With
+// every region at the default they come as they would anyway; a region's
+// chance is (its contacts waiting) × (its weight), so 100 makes it come ten
+// times as often as the default and 1 ten times less often.
+export const DEFAULT_WEIGHT = 10;
+
+// Free spellings of one region ("омская обл.", "Омская область") share a slider.
+export function regionKey(region: string | null): string {
+  const text = region?.trim() ?? "";
+  if (!text) return "Не указан";
+  const named = regionsNamedIn(text);
+  return named.length === 1 ? named[0] : text;
+}
+
+type Db = Prisma.TransactionClient;
+
+async function getWeights(db: Db, branchId: number): Promise<Record<string, number>> {
+  const branch = await db.branch.findUnique({ where: { id: branchId }, select: { regionWeights: true } });
+  return (branch?.regionWeights ?? {}) as Record<string, number>;
+}
+
+// Narrows `where` to one region drawn by weight; unchanged while no slider has
+// been moved.
+export async function pickRegion(db: Db, branchId: number, where: Prisma.ContactWhereInput) {
+  const weights = await getWeights(db, branchId);
+  if (Object.values(weights).every((w) => w === DEFAULT_WEIGHT)) return where;
+  const groups = await db.contact.groupBy({ by: ["region"], where, _count: { _all: true } });
+  if (groups.length === 0) return where;
+  const chances = groups.map((g) => g._count._all * (weights[regionKey(g.region)] ?? DEFAULT_WEIGHT));
+  let roll = Math.random() * chances.reduce((a, b) => a + b, 0);
+  let index = 0;
+  while (index < groups.length - 1 && (roll -= chances[index]) >= 0) index++;
+  return { AND: [where, { region: groups[index].region }] };
+}
+
+// Contacts waiting in the active bases this branch calls through, by region.
+export async function listRegionWeights(branchId: number) {
+  const weights = await getWeights(prisma, branchId);
+  const groups = await prisma.contact.groupBy({
+    by: ["region"],
+    where: { status: ContactStatus.NEW, batch: { isActive: true, branchIds: { has: branchId } } },
+    _count: { _all: true },
+  });
+  const counts = new Map<string, number>();
+  for (const g of groups) counts.set(regionKey(g.region), (counts.get(regionKey(g.region)) ?? 0) + g._count._all);
+  return {
+    defaultWeight: DEFAULT_WEIGHT,
+    regions: [...counts]
+      .map(([region, count]) => ({ region, count, weight: weights[region] ?? DEFAULT_WEIGHT }))
+      .sort((a, b) => b.count - a.count),
+  };
+}
+
+export async function setRegionWeight(branchId: number, region: string, weight: number) {
+  const patch = JSON.stringify({ [region]: weight });
+  await prisma.$executeRaw`UPDATE "Branch" SET "regionWeights" = "regionWeights" || ${patch}::jsonb WHERE "id" = ${branchId}`;
+}
+
+export async function resetRegionWeights(branchId: number) {
+  await prisma.branch.update({ where: { id: branchId }, data: { regionWeights: {} } });
+}

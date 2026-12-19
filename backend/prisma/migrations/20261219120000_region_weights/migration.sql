@@ -1,0 +1,1 @@
+ALTER TABLE "Branch" ADD COLUMN "regionWeights" JSONB NOT NULL DEFAULT '{}';

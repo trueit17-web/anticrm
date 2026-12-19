@@ -4175,3 +4175,73 @@ body:has(.call-overlay) .page-header-bar {
   color: var(--text);
   opacity: 0.65;
 }
+
+.contacts-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+/* Active bases on the left, the rest on the right, each scrolling on its own. */
+.batch-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.batch-columns .batches-scroll {
+  max-height: 70vh;
+}
+
+.batch-columns .admin-option-list.batch-list li.batch-card {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.batch-columns .batch-card > .admin-option-actions {
+  grid-column: 1;
+  grid-row: auto;
+  justify-content: flex-start;
+}
+
+@media (max-width: 1000px) {
+  .batch-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+.contacts-regions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.admin-field-card.region-weights {
+  flex: 1 1 520px;
+  width: auto;
+  max-width: 760px;
+}
+
+.region-weights ul {
+  list-style: none;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+}
+
+.region-weights li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(120px, 1fr) 34px 52px;
+  gap: 10px;
+  align-items: center;
+  padding: 3px 0;
+}
+
+.region-weights li .muted {
+  color: var(--text);
+  opacity: 0.65;
+}

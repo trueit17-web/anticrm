@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { listRegionWeights, resetRegionWeights, setRegionWeight } from "./regionWeights";
 import { ContactStatus, Role } from "@prisma/client";
 import { z } from "zod";
 import { resolveBranchId } from "../../utils/branchScope";
@@ -438,6 +439,30 @@ export async function findContactHoldersHandler(req: Request, res: Response) {
   const query = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
   if (branchId === null || query.length < 3) return res.json({ contacts: [] });
   res.json({ contacts: await findContactHolders(branchId, query) });
+}
+
+const regionWeightSchema = z.object({ region: z.string().min(1).max(200), weight: z.number().int().min(1).max(100) });
+
+export async function listRegionWeightsHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
+  res.json(await listRegionWeights(branchId));
+}
+
+export async function setRegionWeightHandler(req: Request, res: Response) {
+  const parsed = regionWeightSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
+  await setRegionWeight(branchId, parsed.data.region, parsed.data.weight);
+  res.json({ ok: true });
+}
+
+export async function resetRegionWeightsHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
+  await resetRegionWeights(branchId);
+  res.json({ ok: true });
 }
 
 export async function searchContactsHandler(req: Request, res: Response) {
