@@ -1,3 +1,4 @@
+import { formatName } from "../../lib/formatName";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { Contact, PetProfile } from "../../types";
@@ -52,7 +53,7 @@ export function CallbackReminder({
   if (hidden || due.length === 0) return null;
 
   const first = due[0];
-  const who = first.fullName || first.phone;
+  const who = first.fullName ? formatName(first.fullName) : first.phone;
 
   async function snooze() {
     setBusy(true);

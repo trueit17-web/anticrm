@@ -16,6 +16,7 @@ import {
   listAssignableUsers,
   postponeContact,
   searchOwnContacts,
+  findContactHolders,
   setCallWindowsEnabled,
   claimContact,
   claimNext,
@@ -429,6 +430,13 @@ export async function postponeContactHandler(req: Request, res: Response) {
   const { count } = await postponeContact(Number(req.params.id), branchId, req.user!.id);
   if (count === 0) return res.status(404).json({ error: "Контакт не найден" });
   res.json({ ok: true });
+}
+
+export async function findContactHoldersHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  const query = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+  if (branchId === null || query.length < 3) return res.json({ contacts: [] });
+  res.json({ contacts: await findContactHolders(branchId, query) });
 }
 
 export async function searchContactsHandler(req: Request, res: Response) {

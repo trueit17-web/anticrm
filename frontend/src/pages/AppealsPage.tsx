@@ -292,8 +292,11 @@ export function AppealsPage() {
     // Keeps everyone's table in sync with what other operators are doing —
     // paused while the tab isn't visible so it doesn't poll in the background.
     // Depends on selectedDate so it keeps polling whichever date is open.
+    let ticks = 0;
     const id = setInterval(() => {
-      if (document.visibilityState === "visible") {
+      // Under an open call card the table is dimmed: redraw it less often.
+      const covered = document.querySelector(".call-overlay") !== null;
+      if (document.visibilityState === "visible" && (!covered || ++ticks % 6 === 0)) {
         loadAppeals({ silent: true });
       }
     }, 5000);

@@ -4,6 +4,7 @@ import { useAuth } from "../auth/AuthContext";
 import { api, ApiError, getActiveBranchId } from "../api/client";
 import { Branch, Contact, ContactBatch, PetConfig, RegionSummaryGroup, SocialFundOffice } from "../types";
 import { parseExtraInfo } from "../lib/contactExtraInfo";
+import { ContactFinder } from "../components/ContactFinder";
 import { formatMoney } from "../lib/money";
 import { BranchSwitcher } from "../components/BranchSwitcher";
 import { IconBack, IconCheck, IconTrash, IconX } from "../components/icons";
@@ -990,6 +991,7 @@ export function ContactsPage() {
               )}
             </div>
           )}
+          {isAdmin && <ContactFinder />}
 
           {isAdmin ? (
             <>

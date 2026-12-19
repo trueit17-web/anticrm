@@ -555,6 +555,20 @@ model Contact {
   @@index([branchId, status, timeGroup])
   @@index([batchId])
   @@index([claimedById])
+
+  claims ContactClaim[]
+}
+
+// Every time a contact was handed to someone — kept even after it is released
+// back to the queue, so admins can find out who had a number.
+model ContactClaim {
+  id        Int      @id @default(autoincrement())
+  contactId Int
+  contact   Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  userId    Int
+  createdAt DateTime @default(now())
+
+  @@index([contactId])
 }
 
 // Admin-curated "город → адрес СФР" reference list, used by the call card

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
 import { Contact, ContactStatus } from "../types";
 import { detectMobileOperator } from "../lib/mobileOperator";
 import { DEPOSIT_LABELS, fullNameIncludesBirthDate, parseExtraInfo, REGION_LABELS } from "../lib/contactExtraInfo";
 import { regionLocalTime } from "../lib/regionTime";
 import { formatMoney } from "../lib/money";
+import { formatName } from "../lib/formatName";
 import { normalizeAddress } from "../lib/formatAddress";
 import { IconPhone, IconX } from "./icons";
 import { CopyButton } from "./CopyButton";
@@ -279,6 +280,13 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
     onClose();
   }
 
+  // Parsed once per contact: it is heavy enough to make typing lag on weak PCs
+  // if redone on every render.
+  const info = useMemo(() => {
+    const parsed = parseExtraInfo(contact?.extraInfo);
+    return { ...parsed, clientAddress: parsed.address ? normalizeAddress(parsed.address, parsed.district) : null };
+  }, [contact]);
+
   if (minimized) {
     return (
       <button type="button" className="call-card-tab" onClick={() => setMinimized(false)}>
@@ -288,19 +296,18 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
     );
   }
 
-  const { birthDate, extraPhones, inn, address, region, district, rest } = parseExtraInfo(contact?.extraInfo);
+  const { birthDate, extraPhones, inn, address, region, rest, clientAddress } = info;
   // Region is shown on its own line first (with the local time), so drop the
   // duplicate region entry from the generic list below.
   const restNoRegion = rest.filter((f) => !(f.label && REGION_LABELS.includes(f.label.toLowerCase())));
   const regionTime = regionLocalTime(region);
-  const clientAddress = address ? normalizeAddress(address, district) : null;
   const showBirthDateSeparately = birthDate && !fullNameIncludesBirthDate(contact?.fullName, birthDate);
   const title = contact
-    ? [contact.fullName || "Без имени", showBirthDateSeparately ? birthDate : null].filter(Boolean).join(" ")
+    ? [contact.fullName ? formatName(contact.fullName) : "Без имени", showBirthDateSeparately ? birthDate : null].filter(Boolean).join(" ")
     : "Звонок";
 
   return (
-    <div className="modal-overlay" onClick={() => setMinimized(true)}>
+    <div className="modal-overlay call-overlay" onClick={() => setMinimized(true)}>
       <div className="modal-card call-card" onClick={(e) => e.stopPropagation()}>
         <button
           type="button"

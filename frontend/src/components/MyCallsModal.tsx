@@ -1,3 +1,4 @@
+import { formatName } from "../lib/formatName";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api/client";
 import { Contact, CONTACT_STATUS_LABELS } from "../types";
@@ -44,7 +45,7 @@ export function MyCallsModal({ onClose, onOpen }: { onClose: () => void; onOpen:
           {contacts?.map((c) => (
             <li key={c.id}>
               <div>
-                <strong>{c.fullName || "Без имени"}</strong>
+                <strong>{c.fullName ? formatName(c.fullName) : "Без имени"}</strong>
                 <div>
                   {c.phone}
                   <CopyButton text={c.phone} label="Скопировать номер" />

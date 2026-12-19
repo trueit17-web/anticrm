@@ -331,20 +331,52 @@ export function postponeContact(id: number, branchId: number, userId: number) {
   });
 }
 
-// «Мои номера»: what this manager has called, by number or name. An empty
-// query lists the latest ones.
-export function searchOwnContacts(branchId: number, userId: number, query: string) {
+// Name, main phone or anything numeric in extraInfo (extra phones).
+function contactMatch(query: string): Prisma.ContactWhereInput[] {
   let digits = query.replace(/\D/g, "");
   if (digits.length >= 4 && digits.startsWith("8")) digits = `7${digits.slice(1)}`;
   const match: Prisma.ContactWhereInput[] = [];
   if (query) match.push({ fullName: { contains: query, mode: "insensitive" } });
   if (digits.length >= 3) match.push({ phone: { contains: digits } }, { extraInfo: { contains: digits } });
+  return match;
+}
+
+// «Мои номера»: what this manager has called, by number or name. An empty
+// query lists the latest ones.
+export function searchOwnContacts(branchId: number, userId: number, query: string) {
+  const match = contactMatch(query);
   return prisma.contact.findMany({
     where: { branchId, claimedById: userId, status: { not: ContactStatus.NEW }, ...(match.length ? { OR: match } : {}) },
     include: contactInclude,
     orderBy: { claimedAt: "desc" },
     take: 30,
   });
+}
+
+// Admins: who a number was handed to. Covers the branch's own bases and the
+// contacts its staff worked from shared ones.
+export async function findContactHolders(branchId: number, query: string) {
+  const contacts = await prisma.contact.findMany({
+    where: { AND: [{ OR: [{ branchId }, { batch: { branchId } }] }, { OR: contactMatch(query) }] },
+    select: {
+      id: true,
+      fullName: true,
+      phone: true,
+      status: true,
+      batch: { select: { fileName: true } },
+      claims: { select: { userId: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 10 },
+    },
+    orderBy: { claimedAt: { sort: "desc", nulls: "last" } },
+    take: 50,
+  });
+  const ids = [...new Set(contacts.flatMap((c) => c.claims.map((x) => x.userId)))];
+  const users = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } });
+  const names = new Map(users.map((u) => [u.id, u.fullName]));
+  return contacts.map(({ batch, claims, ...c }) => ({
+    ...c,
+    fileName: batch.fileName,
+    claims: claims.map((x) => ({ fullName: names.get(x.userId) ?? "удалённый пользователь", at: x.createdAt })),
+  }));
 }
 
 export function listMine(branchId: number, userId: number) {
@@ -376,6 +408,7 @@ export async function claimContact(id: number, branchId: number, userId: number,
       data: { status: ContactStatus.IN_PROGRESS, branchId, claimedById: userId, claimedClient: client, claimedAt: new Date() },
     });
     if (result.count === 0) return null;
+    await tx.contactClaim.create({ data: { contactId: id, userId } });
     return tx.contact.findUnique({ where: { id }, include: contactInclude });
   });
 }
@@ -465,6 +498,7 @@ export async function claimNext(branchId: number, userId: number, client: string
         data: { status: ContactStatus.IN_PROGRESS, branchId, claimedById: userId, claimedClient: client, claimedAt: new Date() },
       });
       if (result.count > 0) {
+        await tx.contactClaim.create({ data: { contactId: next.id, userId } });
         return tx.contact.findUnique({ where: { id: next.id }, include: contactInclude });
       }
       // Someone else claimed `next` between the read and the write — retry.

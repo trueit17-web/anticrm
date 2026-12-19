@@ -4137,3 +4137,41 @@ body.col-resizing .col-resizer::after {
 .call-card-outcomes {
   flex-wrap: wrap;
 }
+
+.contact-finder {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* The call card stays open all day on weak office PCs: no full-screen blur,
+   slide animation or large shadow, and nothing blurred underneath it. */
+.modal-overlay.call-overlay {
+  backdrop-filter: none;
+  animation: none;
+}
+
+.modal-card.call-card {
+  animation: none;
+  box-shadow: none;
+}
+
+body:has(.call-overlay) {
+  background-attachment: scroll;
+}
+
+body:has(.call-overlay) .page-header,
+body:has(.call-overlay) .page-header-bar {
+  backdrop-filter: none;
+}
+
+.contact-finder li {
+  background: var(--card);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.contact-finder li .muted {
+  color: var(--text);
+  opacity: 0.65;
+}

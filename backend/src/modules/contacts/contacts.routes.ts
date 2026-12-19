@@ -14,6 +14,7 @@ import {
   listBatchUsersHandler,
   postponeContactHandler,
   searchContactsHandler,
+  findContactHoldersHandler,
   setCallWindowsHandler,
   claimContactHandler,
   cleanAddressHandler,
@@ -146,6 +147,11 @@ contactsRouter.post(
   "/:id/postpone",
   requireRole(Role.MANAGER, Role.ADMIN, Role.SUPERADMIN),
   asyncHandler(postponeContactHandler)
+);
+contactsRouter.get(
+  "/holders",
+  requireRole(Role.ADMIN, Role.SUPERADMIN),
+  asyncHandler(findContactHoldersHandler)
 );
 contactsRouter.get(
   "/search",

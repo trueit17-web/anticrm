@@ -1,3 +1,4 @@
+import { formatName } from "../lib/formatName";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { Contact } from "../types";
@@ -36,7 +37,7 @@ export function PostponedContacts({ hidden, onOpen }: { hidden: boolean; onOpen:
     <div className="postponed-tiles">
       {contacts.map((c) => (
         <button key={c.id} type="button" className="postponed-tile" onClick={() => onOpen(c.id)} title="Вернуться к контакту">
-          <strong>{c.fullName || c.phone}</strong>
+          <strong>{c.fullName ? formatName(c.fullName) : c.phone}</strong>
           {c.fullName && <span>{c.phone}</span>}
         </button>
       ))}
