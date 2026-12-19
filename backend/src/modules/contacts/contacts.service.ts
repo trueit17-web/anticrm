@@ -14,6 +14,7 @@ import {
   TimeGroup,
 } from "../../utils/callWindows";
 import { isExcludedRegion } from "../../utils/addressRegion";
+import { formatName } from "../../utils/formatName";
 import ExcelJS from "exceljs";
 import { normalizePhone } from "../../utils/normalizePhone";
 
@@ -821,7 +822,7 @@ export async function convertToAppeal(
     const status = await getDefaultOptionValue(branchId, OptionField.STATUS);
     const birthDate = extractBirthDate(contact.extraInfo);
     const includesBirthDate = !!(birthDate && contact.fullName?.includes(birthDate));
-    const clientData = [contact.fullName, includesBirthDate ? null : birthDate].filter(Boolean).join(", ") || undefined;
+    const clientData = [contact.fullName && formatName(contact.fullName), includesBirthDate ? null : birthDate].filter(Boolean).join(", ") || undefined;
     // The manager may have tapped one of the extra "Доп. номера" tel: links
     // instead of the main number — that's the phone that actually got called,
     // so it's what the trubka should carry, not necessarily contact.phone.
