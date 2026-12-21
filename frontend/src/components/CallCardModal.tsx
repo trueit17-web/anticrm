@@ -160,7 +160,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
           // The stored region is judged by the main address; the column may
           // say "Несколько регионов".
           const sfrRegion = res.contact.region ?? region;
-          const normalized = address ? normalizeAddress(address, district) : null;
+          const normalized = address ? normalizeAddress(address, district, region) : null;
           if (address && normalized?.unclear) {
             // Region and district give DaData the context the address lacks.
             const query = [region, district, address.split(";")[0]].filter(Boolean).join(", ").slice(0, 300);
@@ -296,7 +296,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
   // if redone on every render.
   const info = useMemo(() => {
     const parsed = parseExtraInfo(contact?.extraInfo);
-    return { ...parsed, clientAddress: parsed.address ? normalizeAddress(parsed.address, parsed.district) : null };
+    return { ...parsed, clientAddress: parsed.address ? normalizeAddress(parsed.address, parsed.district, parsed.region) : null };
   }, [contact]);
 
   // The number of the preferred carrier goes first, the rest are additional.

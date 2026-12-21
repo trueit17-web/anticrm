@@ -7,6 +7,7 @@
 // (\b doesn't work with Cyrillic, hence the explicit space/comma handling.)
 
 import { expandAbbreviations } from "./expandAbbreviations";
+import { CITY_REGIONS } from "./cityRegions";
 import { KNOWN_CITIES } from "./knownCities";
 import { RUSSIAN_CITIES } from "./russianCities";
 
@@ -21,6 +22,8 @@ interface Parsed {
   corpus: string;
   building: string;
   flat: string;
+  // The corpus is a guess from bare numbers ("35 45 24"), not written as one.
+  corpusGuessed?: boolean;
 }
 
 export interface NormalizedAddress {
@@ -122,6 +125,10 @@ function preprocess(variant: string): string {
   // Latin look-alikes typed inside a Russian word ("воpонежская").
   t = t.replace(/[a-zа-я]{2,}/g, (w) => (/[а-я]/.test(w) ? w.replace(/[aceopxykmtbh]/g, (c) => LOOKALIKES[c]) : w));
   t = t.replace(/(^|[\s,])р\.\s*п\.?(?=[\s,])/g, "$1пгт ");
+  // "ул.бр никитиных" — братьев.
+  t = t.replace(/(^|[\s,.])бр\.?\s+(?=[а-я]{4,})/g, "$1братьев ");
+  // "2й детский" → "2-й детский".
+  t = t.replace(/(^|[\s,.])(\d{1,2})(й|я|е)(?=\s+[а-я])/g, "$1$2-$3");
   t = t.replace(/(^\s*|,\s*)слобода\s+/g, "$1сл. ");
   t = t.replace(/([а-я]+(?:ский|цкий))\s+р\.?(?=\s+[а-я]{3,})/g, "$1 р-н");
   // Excel turned "8/1" into the date "08.янв".
@@ -139,6 +146,9 @@ function preprocess(variant: string): string {
   t = t.replace(/(643[\s,]+\d{6})[\s,]+\d{2}(?=[\s,])/g, "$1");
   t = t.replace(/(\d{6})[\s,]+\d{2}(?=\s*,)/g, "$1");
   t = t.replace(/(край[\s,]+\d{6})\s+\d{2}(?=\s)/g, "$1");
+  // Register codes between the index and the street: "410005 саратов г 259 посадского".
+  t = t.replace(/(\d{6})((?:[\s,]+(?:0|\d{3,4})){1,2})(?=[\s,]+[а-я])/g, "$1");
+  t = t.replace(/(^|[\s,])г\s+(?:0|\d{3,4})(?=\s+[а-я])/g, "$1г");
   t = t.replace(/(^|[^\d])\d{6,8}(?!\d)/g, "$1 ");
   t = t.replace(/(^|[\s,])(россия|российская федерация|рф|rus|ru)(?=[\s,.]|$)/g, "$1");
   t = t.replace(/№\s*квартиры\s*\/?\s*(?:№\s*офиса)?/g, " кв ");
@@ -190,7 +200,19 @@ function preprocess(variant: string): string {
   if (!STARTS_WITH_NAME.test(t)) t = t.replace(/^[\s,.-]*(?:[а-я-]+(?:ская|цкая|ский|цкий)\s+)+(?=[а-я-]+[\s,])/, (m) =>
     m.split(/[\s,.-]+(?=[а-я])/).some((w) => ALL_CITIES.has(w.trim())) ? m : " "
   );
-  return t.replace(/\s+/g, " ").trim();
+  return dropDistrictAfterCity(t.replace(/\s+/g, " ").trim());
+}
+
+// City districts named like an adjective ("саратов волжский ул.мичурина").
+const CITY_DISTRICTS =
+  "волжский|кировский|ленинский|октябрьский|фрунзенский|заводской|железнодорожный|советский|центральный|индустриальный|кировский|московский|ленинградский|дзержинский|первомайский|промышленный|самарский|северный|южный|западный|восточный|калининский|красноармейский|привокзальный|пролетарский|нагорный|орджоникидзевский|тракторозаводский|засвияжский|заволжский";
+// An adjective before these is a street ("ленинский пр-кт"); before "ул" a district.
+const STREET_WORD = /^(?:пр-кт|пр-т|просп|проспект|пр|пер|переулок|ш|шоссе|б-р|бульвар|наб|пл|площадь|проезд|тракт|мкр|аллея)$/;
+
+function dropDistrictAfterCity(t: string): string {
+  return t.replace(new RegExp(`(^|[\\s,])([а-я-]{3,})\\s+(${CITY_DISTRICTS})(?:\\s+(?:округ|район|р-н))?(?=[\\s,])\\s*,?\\s*([а-я.-]*)`, "g"), (m, sep, city, _d, next) =>
+    ALL_CITIES.has(city) && next && !STREET_WORD.test(next.replace(/\.$/, "")) ? `${sep}${city} ${next}` : m
+  );
 }
 
 const ALL_CITIES = new Set([...RUSSIAN_CITIES, ...KNOWN_CITIES, ...MAJOR_CITIES].map((c) => c.replace(/ё/g, "е")));
@@ -454,7 +476,10 @@ function parseVariant(variant: string, cities: Set<string>, cityHint: string): P
   const numbers = loose.flatMap((n) => n.split("-"));
   if (!p.house && numbers.length) p.house = numbers.shift()!;
   if (!p.flat && numbers.length) {
-    if (!p.corpus && numbers.length >= 2 && numbers[0] !== numbers[1]) p.corpus = numbers.shift()!;
+    if (!p.corpus && numbers.length >= 2 && numbers[0] !== numbers[1]) {
+      p.corpus = numbers.shift()!;
+      p.corpusGuessed = true;
+    }
     p.flat = numbers.shift()!;
   }
   if (p.flat === "0") p.flat = "";
@@ -526,15 +551,41 @@ export function splitSpellings(cell: string): Spelling[] {
 
 // `district` is the file's separate "Район" column: when it holds a city name,
 // it supplies the city an address leaves out.
-export function normalizeAddress(cell: string, district?: string | null): NormalizedAddress {
+// The file's own "Регион" column (e.g. "Регион прописки") says which spellings
+// are the client's: ones in a town of another region are only a fallback.
+function regionStem(region: string | null | undefined): string {
+  const word = (region ?? "").toLowerCase().replace(/ё/g, "е").match(/[а-я-]{4,}/g)?.find((w) => !/^(республика|область|край|автономный|округ|федеральный|город)$/.test(w));
+  const stem = word ? word.replace(/(ская|ский|цкая|цкий|ая|ий|ой)$/, "") : "";
+  // "Несколько регионов" and the like name no region.
+  return stem && REGION_NAMES.some((name) => name.includes(stem)) ? stem : "";
+}
+
+const REGION_NAMES = [...new Set(Object.values(CITY_REGIONS))].map((r) => r.toLowerCase().replace(/ё/g, "е"));
+
+const FOREIGN = /(?:^|[\s,])(?:казахстан|беларусь|белоруссия|украина|узбекистан|армения|азербайджан|киргизия|кыргызстан|таджикистан|молдова|грузия|литва|латвия|эстония|туркменистан)(?=[\s,]|$)/;
+
+export function normalizeAddress(cell: string, district?: string | null, regionHint?: string | null): NormalizedAddress {
   const hint = (district ?? "").toLowerCase().replace(/ё/g, "е").replace(/^\s*(?:г\.|г\s|город\s)\s*/, "").replace(/[\s.,]+$/, "").trim();
   const cityHint = ALL_CITIES.has(hint) ? hint : "";
-  const spellings = splitSpellings(cell);
+  let spellings = splitSpellings(cell);
+  // Other countries' registers: only if nothing else is left.
+  const domestic = spellings.filter((s) => !FOREIGN.test(s.text.toLowerCase()));
+  if (domestic.length) spellings = domestic;
   const variants = spellings.map((s) => s.text);
   const cities = citiesInCell(variants);
-  const parsed = variants
+  const stem = regionStem(regionHint);
+  const parsedAll = variants
     .map((v, order) => ({ p: parseVariant(v, cities, cityHint), order, weight: spellings[order].weight }))
-    .filter((x): x is { p: Parsed; order: number; weight: number } => x.p !== null)
+    .filter((x): x is { p: Parsed; order: number; weight: number } => x.p !== null);
+  // A spelling whose town is known to lie in the stated region counts more.
+  if (stem) {
+    for (const x of parsedAll) if (CITY_REGIONS[x.p.settlement]?.toLowerCase().includes(stem)) x.weight += 2;
+  }
+  const inHintedRegion = (x: { p: Parsed }) => {
+    const region = CITY_REGIONS[x.p.settlement];
+    return !stem || !region || region.toLowerCase().includes(stem);
+  };
+  const parsed = (parsedAll.some((x) => x.p.house && inHintedRegion(x)) ? parsedAll.filter(inHintedRegion) : parsedAll)
     .filter((x) => x.p.house)
     // "пермь 224 53": a town's name taken for a street, with no town found.
     .filter((x) => x.p.settlement || !ALL_CITIES.has(x.p.street.toLowerCase().replace(/^(?:ул|пр-кт|пер|ш)\.\s*/, "")));
@@ -547,23 +598,42 @@ export function normalizeAddress(cell: string, district?: string | null): Normal
   if (usable.length === 0) return { main: variants[0] ?? cell, others: [], city: "", unclear: true };
 
   // Group equal addresses, fullest first, so partial spellings join them.
-  const groups: { p: Parsed; key: string[]; votes: number; order: number }[] = [];
+  const groups: { p: Parsed; key: string[]; votes: number; order: number; explicitCorpus: boolean; slashes: Set<string> }[] = [];
   for (const x of [...usable].sort((a, b) => filled(b.p) - filled(a.p) || a.order - b.order)) {
     const key = keys(x.p);
     const group = groups.find((g) => fitsInto(key, g.key) && sameHouse(x.p, g.p));
     if (group) {
       group.votes += x.weight;
       group.order = Math.min(group.order, x.order);
+      if (x.p.corpus && !x.p.corpusGuessed) group.explicitCorpus = true;
+      if (x.p.house.includes("/")) group.slashes.add(x.p.house);
       // Fill details the representative spelling lacks.
       // "27/2" turns into "27, корп. 2" when another spelling says so.
       if (!group.p.corpus && x.p.corpus) {
         if (group.p.house === `${x.p.house}/${x.p.corpus}`) group.p.house = x.p.house;
         group.p.corpus = x.p.corpus;
+        group.p.corpusGuessed = x.p.corpusGuessed;
       }
       // "ул." is the default guess — an explicit type from another spelling wins.
       if (group.p.streetType === "ул." && x.p.streetType !== "ул.") group.p.streetType = x.p.streetType;
     } else {
-      groups.push({ p: { ...x.p }, key, votes: x.weight, order: x.order });
+      groups.push({
+        p: { ...x.p },
+        key,
+        votes: x.weight,
+        order: x.order,
+        explicitCorpus: !!x.p.corpus && !x.p.corpusGuessed,
+        slashes: new Set(x.p.house.includes("/") ? [x.p.house] : []),
+      });
+    }
+  }
+  // "35/45" written with a slash somewhere and a corpus never named as one: a
+  // corner house, not a corpus guessed from bare numbers.
+  for (const g of groups) {
+    const slash = `${g.p.house}/${g.p.corpus}`;
+    if (g.p.corpus && !g.explicitCorpus && g.slashes.has(slash)) {
+      g.p.house = slash;
+      g.p.corpus = "";
     }
   }
   // On equal votes a spelling that names the town or village wins.
