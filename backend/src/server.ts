@@ -1,6 +1,6 @@
 import { app } from "./app";
 import { env } from "./config/env";
-import { backfillContactOperators, backfillContactTimeGroups, removeOperatorContacts } from "./modules/contacts/contacts.service";
+import { backfillContactOperators, backfillContactTimeGroups, removeArchivedQueued, removeOperatorContacts } from "./modules/contacts/contacts.service";
 
 app.listen(env.port, () => {
   console.log(`API listening on http://localhost:${env.port}`);
@@ -10,4 +10,5 @@ app.listen(env.port, () => {
 backfillContactTimeGroups().catch((err) => console.error("Contact time-group backfill failed", err));
 backfillContactOperators()
   .then(() => removeOperatorContacts())
+  .then(() => removeArchivedQueued())
   .catch((err) => console.error("Contact operator backfill failed", err));

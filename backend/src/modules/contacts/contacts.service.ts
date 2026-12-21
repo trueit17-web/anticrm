@@ -745,7 +745,7 @@ export async function releaseContact(id: number, branchId: number, userId: numbe
     const where: Prisma.ContactWhereInput = canActOnAnyContact
       ? { id, branchId }
       : { id, branchId, claimedById: userId };
-    const contact = await tx.contact.findFirst({ where, include: { batch: { select: { branchId: true } } } });
+    const contact = await tx.contact.findFirst({ where, include: { batch: { select: { branchId: true, archivedAt: true } } } });
     if (!contact) return { error: "not_found" as const };
     if (contact.status !== ContactStatus.IN_PROGRESS && contact.status !== ContactStatus.CALLBACK) {
       return { error: "already_finished" as const };
@@ -764,6 +764,11 @@ export async function releaseContact(id: number, branchId: number, userId: numbe
       },
       include: contactInclude,
     });
+    // Released out of an archived base: nobody will call it, don't keep it.
+    if (contact.batch.archivedAt) {
+      await tx.contact.delete({ where: { id } });
+      await tx.contactBatch.update({ where: { id: contact.batchId }, data: { totalCount: { decrement: 1 } } });
+    }
     return { contact: updated };
   });
 }
@@ -1079,6 +1084,20 @@ export async function backfillContactTimeGroups() {
     );
   }
   await removeExcludedContacts();
+}
+
+// Archived bases keep only the contacts that were worked; the ones never handed
+// out are deleted (done when archiving, repeated here for older archives).
+export async function removeArchivedQueued() {
+  const where: Prisma.ContactWhereInput = { status: ContactStatus.NEW, batch: { archivedAt: { not: null } } };
+  const perBatch = await prisma.contact.groupBy({ by: ["batchId"], where, _count: { _all: true } });
+  for (const b of perBatch) {
+    await prisma.$transaction(async (tx) => {
+      const { count } = await tx.contact.deleteMany({ where: { batchId: b.batchId, status: ContactStatus.NEW } });
+      await tx.contactBatch.update({ where: { id: b.batchId }, data: { totalCount: { decrement: count } } });
+      console.log(`Archived base ${b.batchId}: removed ${count} contacts never handed out`);
+    });
+  }
 }
 
 // Only contacts still waiting in a queue are deleted — ones already called
