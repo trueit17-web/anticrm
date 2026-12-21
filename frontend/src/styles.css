@@ -1616,8 +1616,25 @@ body.col-resizing .col-resizer {
   padding: 8px 12px;
 }
 
-.call-card-transfer {
+.call-card-source {
   margin-left: auto;
+  min-width: 140px;
+}
+
+.call-card-transfer {
+  margin-left: 0;
+}
+
+.own-bases-mix {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.own-bases-mix input[type="range"] {
+  flex: 1 1 240px;
+  max-width: 420px;
 }
 
 /* ============================================================

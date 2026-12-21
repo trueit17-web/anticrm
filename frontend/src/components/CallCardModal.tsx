@@ -24,7 +24,16 @@ import { POSTPONED_EVENT } from "./PostponedContacts";
 // The telephony app expects the number without the leading "+".
 const telHref = (phone: string) => `tel:${phone.replace(/^\+/, "")}`;
 
-export function CallCardModal({ onClose, resumeContactId }: { onClose: () => void; resumeContactId?: number }) {
+export function CallCardModal({
+  onClose,
+  resumeContactId,
+  sourceOptions = [],
+}: {
+  onClose: () => void;
+  resumeContactId?: number;
+  // "Чья база" values from the admin settings.
+  sourceOptions?: string[];
+}) {
   const [contact, setContact] = useState<Contact | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +42,8 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
   const [codeIn, setCodeIn] = useState("");
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  // "Чья база" — chosen anew for every transfer, as a confirmation.
+  const [source, setSource] = useState("");
   // "Перезвонить" picker + whether this contact was reopened from a reminder
   // (closing such a card must not hand the contact back to the shared queue).
   const [showCallback, setShowCallback] = useState(false);
@@ -142,6 +153,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
     setShowCallback(false);
     setCallbackCustom("");
     setResumed(resumeId !== undefined);
+    setSource("");
     (resumeId !== undefined
       ? api.get<{ contact: Contact | null }>(`/contacts/${resumeId}/resume`)
       : api.post<{ contact: Contact | null }>("/contacts/claim-next")
@@ -199,10 +211,15 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
 
   async function handleToTrubki() {
     if (!contact) return;
+    if (!source) {
+      setError("Выберите, чья база");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
       await api.post(`/contacts/${contact.id}/convert`, {
+        source,
         dep: dep.trim() || undefined,
         reportedTime: codeIn.trim() || undefined,
         phone: calledPhone || mainPhone || contact.phone,
@@ -561,6 +578,20 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
                   </button>
                 )}
               </div>
+              <select
+                className={`call-card-source${source ? "" : " select-placeholder"}`}
+                value={source}
+                onChange={(e) => setSource(e.target.value)}
+                disabled={submitting}
+                aria-label="Чья база"
+              >
+                <option value="">Чья база</option>
+                {sourceOptions.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
               <button type="button" className="btn-save call-card-transfer" onClick={handleToTrubki} disabled={submitting}>
                 {submitting ? "..." : "Передать"}
               </button>

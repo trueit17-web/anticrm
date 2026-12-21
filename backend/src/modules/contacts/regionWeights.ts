@@ -55,7 +55,7 @@ export async function listRegionWeights(branchId: number) {
   const weights = await getWeights(prisma, branchId);
   const groups = await prisma.contact.groupBy({
     by: ["region"],
-    where: { status: ContactStatus.NEW, batch: { isActive: true, branchIds: { has: branchId } } },
+    where: { status: ContactStatus.NEW, batch: { isActive: true, branchIds: { has: branchId }, ownerId: null } },
     _count: { _all: true },
   });
   const counts = new Map<string, number>();

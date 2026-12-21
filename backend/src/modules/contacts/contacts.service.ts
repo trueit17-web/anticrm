@@ -48,7 +48,9 @@ export async function createBatch(
   branchId: number,
   uploadedById: number,
   fileName: string,
-  rows: ParsedContact[]
+  rows: ParsedContact[],
+  // A manager's own base: only they are served from it.
+  ownerId: number | null = null
 ): Promise<CreateBatchResult> {
   const parsed = rows.length;
 
@@ -106,9 +108,17 @@ export async function createBatch(
 
   // The first base in a branch goes straight into work; later ones wait
   // until an admin activates them (activateBatch).
-  const hasActive = (await prisma.contactBatch.count({ where: { branchId, isActive: true } })) > 0;
+  const hasActive = (await prisma.contactBatch.count({ where: { branchId, isActive: true, ownerId: null } })) > 0;
   const batch = await prisma.contactBatch.create({
-    data: { branchId, branchIds: [branchId], uploadedById, fileName, totalCount: added, isActive: !hasActive },
+    data: {
+      branchId,
+      branchIds: [branchId],
+      uploadedById,
+      fileName,
+      totalCount: added,
+      isActive: ownerId !== null || !hasActive,
+      ownerId,
+    },
   });
   await prisma.contact.createMany({
     data: toInsert.map((r) => ({
@@ -128,16 +138,17 @@ export async function createBatch(
   return { batch: withUploader, parsed, added, duplicatesInFile, alreadyInBranch, excludedRegion, excludedOperator };
 }
 
-export async function listBatches(branchId: number) {
+// ownerId null = the shared bases the admins manage; a user id = that manager's own.
+export async function listBatches(branchId: number, ownerId: number | null = null) {
   const batches = await prisma.contactBatch.findMany({
-    where: { branchId },
+    where: { branchId, ownerId },
     include: batchInclude,
     orderBy: { createdAt: "desc" },
   });
 
   const grouped = await prisma.contact.groupBy({
     by: ["batchId", "status"],
-    where: { batch: { branchId } },
+    where: { batch: { branchId, ownerId } },
     _count: { _all: true },
   });
 
@@ -171,10 +182,10 @@ export type DeleteBatchResult =
 // already called from it (any contact past NEW) it can't just vanish — its
 // history feeds the statistics — so the still-queued contacts are removed and
 // the batch is archived and taken off the call queue instead.
-export async function deleteBatch(id: number, branchId: number): Promise<DeleteBatchResult> {
+export async function deleteBatch(id: number, branchId: number, ownerId: number | null = null): Promise<DeleteBatchResult> {
   return prisma.$transaction(async (tx) => {
     await lockBatch(tx, id);
-    const batch = await tx.contactBatch.findFirst({ where: { id, branchId }, select: { id: true } });
+    const batch = await tx.contactBatch.findFirst({ where: { id, branchId, ownerId }, select: { id: true } });
     if (!batch) return { ok: false, error: "not_found" };
 
     const workedCount = await tx.contact.count({ where: { batchId: id, status: { not: ContactStatus.NEW } } });
@@ -192,13 +203,18 @@ export async function deleteBatch(id: number, branchId: number): Promise<DeleteB
 
 // Bases a branch calls through: its own and those shared with it.
 function availableBatch(branchId: number): Prisma.ContactBatchWhereInput {
-  return { branchIds: { has: branchId } };
+  return { branchIds: { has: branchId }, ownerId: null };
+}
+
+// A manager's own bases: nobody else is served from them.
+function ownBatch(branchId: number, userId: number): Prisma.ContactBatchWhereInput {
+  return { branchIds: { has: branchId }, ownerId: userId };
 }
 
 // Which of the branch's bases this user is fed from. A user named on at least
 // one active base gets the bases assigned to them plus the open ones marked
 // includeAssigned; everyone else gets all the bases open to all.
-async function userBatchScope(
+async function sharedBatchScope(
   db: Prisma.TransactionClient,
   branchId: number,
   userId: number
@@ -211,6 +227,24 @@ async function userBatchScope(
   const hasAssigned = (await db.contactBatch.count({ where: { ...assigned, isActive: true } })) > 0;
   const open = { ...availableBatch(branchId), restrictedToUsers: false };
   return hasAssigned ? { OR: [assigned, { ...open, includeAssigned: true }] } : open;
+}
+
+// Everything the user may see in lists: the shared bases and their own.
+async function userBatchScope(
+  db: Prisma.TransactionClient,
+  branchId: number,
+  userId: number
+): Promise<Prisma.ContactBatchWhereInput> {
+  return { OR: [await sharedBatchScope(db, branchId, userId), ownBatch(branchId, userId)] };
+}
+
+export async function getSharedMix(userId: number, db: Prisma.TransactionClient = prisma) {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { sharedMix: true } });
+  return user?.sharedMix ?? 100;
+}
+
+export async function setSharedMix(userId: number, mix: number) {
+  await prisma.user.update({ where: { id: userId }, data: { sharedMix: mix } });
 }
 
 // One shared queue per branch: contacts of all the active batches available to
@@ -274,7 +308,7 @@ export async function setCallWindowsEnabled(branchId: number, enabled: boolean) 
 // Which branches may call a base. `allowed` = the branches the acting user can
 // manage; access given to any other branch is left as it was.
 export async function setBatchBranches(id: number, branchId: number, branchIds: number[], allowed: number[]) {
-  const batch = await prisma.contactBatch.findFirst({ where: { id, branchId }, select: { branchIds: true } });
+  const batch = await prisma.contactBatch.findFirst({ where: { id, branchId, ownerId: null }, select: { branchIds: true } });
   if (!batch) return { ok: false as const, error: "not_found" as const };
   const next = [...new Set([...batch.branchIds.filter((b) => !allowed.includes(b)), ...branchIds.filter((b) => allowed.includes(b))])];
   if (next.length === 0) return { ok: false as const, error: "empty" as const };
@@ -293,7 +327,7 @@ export async function setBatchUsers(
 ) {
   return prisma.$transaction(async (tx) => {
     await lockBatch(tx, id);
-    const batch = await tx.contactBatch.findFirst({ where: { id, branchId }, select: { userIds: true } });
+    const batch = await tx.contactBatch.findFirst({ where: { id, branchId, ownerId: null }, select: { userIds: true } });
     if (!batch) return { ok: false as const, error: "not_found" as const };
     if ("includeAssigned" in change) {
       await tx.contactBatch.update({ where: { id }, data: { includeAssigned: change.includeAssigned } });
@@ -341,7 +375,7 @@ export type SetBatchActiveResult = { ok: true } | { ok: false; error: "not_found
 
 // Several bases can be active at once — each is switched on/off on its own.
 export async function setBatchActive(id: number, branchId: number, active: boolean): Promise<SetBatchActiveResult> {
-  const batch = await prisma.contactBatch.findFirst({ where: { id, branchId }, select: { id: true, archivedAt: true } });
+  const batch = await prisma.contactBatch.findFirst({ where: { id, branchId, ownerId: null }, select: { id: true, archivedAt: true } });
   if (!batch) return { ok: false, error: "not_found" };
   if (batch.archivedAt && active) return { ok: false, error: "archived" };
   await prisma.contactBatch.update({ where: { id }, data: { isActive: active } });
@@ -612,15 +646,30 @@ export async function claimNext(branchId: number, userId: number, client: string
       return current;
     }
 
-    const scope = await userBatchScope(tx, branchId, userId);
+    const shared = await sharedBatchScope(tx, branchId, userId);
+    const own = ownBatch(branchId, userId);
+    const mix = await getSharedMix(userId, tx);
     const preferred = await getPreferredOperator(userId, tx);
-    for (let attempt = 0; attempt < 5; attempt++) {
+    const pick = async (scope: Prisma.ContactBatchWhereInput) => {
       const visible = visibleQueueWhere(scope, settings);
       // The manager's carrier first; anything else once those run out.
-      const next =
+      return (
         (preferred
           ? await nextInRotation(tx, await pickRegion(tx, branchId, { AND: [visible, { operators: { has: preferred } }] }))
-          : null) ?? (await nextInRotation(tx, await pickRegion(tx, branchId, visible)));
+          : null) ?? (await nextInRotation(tx, await pickRegion(tx, branchId, visible)))
+      );
+    };
+    for (let attempt = 0; attempt < 5; attempt++) {
+      // «Миксовать»: 100 = only the shared bases, 0 = only the own ones; in
+      // between the draw lands on the shared ones with that chance, and the
+      // other kind fills in when the drawn one has nothing left to give.
+      let next;
+      if (mix >= 100) next = await pick(shared);
+      else if (mix <= 0) next = await pick(own);
+      else {
+        const order = Math.random() * 100 < mix ? [shared, own] : [own, shared];
+        next = (await pick(order[0])) ?? (await pick(order[1]));
+      }
       if (!next) return null;
       await lockBatch(tx, next.batchId);
 
@@ -955,7 +1004,9 @@ export async function convertToAppeal(
   managerName?: string,
   // "код в:" from the call card → the appeal's reportedTime ("Время кода")
   // field, the same one the trubka edit window exposes.
-  reportedTime?: string
+  reportedTime?: string,
+  // "Чья база" chosen on the call card.
+  source?: string
 ) {
   return prisma.$transaction(async (tx) => {
     await lockContact(tx, id);
@@ -983,6 +1034,7 @@ export async function convertToAppeal(
         clientData,
         dep: dep || undefined,
         reportedTime: reportedTime?.trim() || undefined,
+        source: source?.trim() || undefined,
         description: description?.trim() || undefined,
         status,
       },
@@ -1036,7 +1088,7 @@ export async function getRegionSummary(branchId: number) {
 
   const activeWaiting: Prisma.ContactWhereInput = {
     status: ContactStatus.NEW,
-    batch: { isActive: true, branchIds: { has: branchId } },
+    batch: { isActive: true, branchIds: { has: branchId }, ownerId: null },
   };
   return {
     enabled: await getCallWindowsEnabled(branchId),
@@ -1143,7 +1195,7 @@ function splitExtraInfo(extraInfo: string | null): { label: string; value: strin
 // Same shape as an upload (Телефон, Имя, then one column per extra field), so
 // the file can be loaded back as a new base; "Статус" is an extra last column.
 export async function exportBatchWorkbook(id: number, branchId: number) {
-  const batch = await prisma.contactBatch.findFirst({ where: { id, branchId }, select: { id: true, fileName: true } });
+  const batch = await prisma.contactBatch.findFirst({ where: { id, branchId, ownerId: null }, select: { id: true, fileName: true } });
   if (!batch) return null;
 
   const contacts = await prisma.contact.findMany({

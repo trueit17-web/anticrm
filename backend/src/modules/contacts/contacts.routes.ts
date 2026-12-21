@@ -19,6 +19,10 @@ import {
   resetRegionWeightsHandler,
   findContactHoldersHandler,
   setCallWindowsHandler,
+  getMyMixHandler,
+  setMyMixHandler,
+  listMyBatchesHandler,
+  deleteMyBatchHandler,
   getMyOperatorHandler,
   setMyOperatorHandler,
   setSkipNoLocationHandler,
@@ -71,11 +75,18 @@ contactsRouter.use(
 contactsRouter.get("/my-operator", asyncHandler(getMyOperatorHandler));
 contactsRouter.patch("/my-operator", asyncHandler(setMyOperatorHandler));
 
+// «Миксовать»: how often «Звонить!» draws from the shared bases rather than the user's own.
+contactsRouter.get("/my-mix", asyncHandler(getMyMixHandler));
+contactsRouter.patch("/my-mix", asyncHandler(setMyMixHandler));
+// A manager's own bases.
+contactsRouter.get("/my-batches", asyncHandler(listMyBatchesHandler));
+contactsRouter.delete("/my-batches/:id", asyncHandler(deleteMyBatchHandler));
+
 // Uploading a client base — admin only; one shared queue per branch, fed by
 // the branch's active batch (see contacts.service.ts's visibleQueueWhere).
 contactsRouter.post(
   "/upload",
-  requireRole(Role.ADMIN, Role.SUPERADMIN),
+  requireRole(Role.MANAGER, Role.ADMIN, Role.SUPERADMIN),
   contactsUpload.single("file"),
   asyncHandler(uploadBatchHandler)
 );

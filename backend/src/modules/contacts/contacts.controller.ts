@@ -21,6 +21,8 @@ import {
   setCallWindowsEnabled,
   getPreferredOperator,
   setPreferredOperator,
+  getSharedMix,
+  setSharedMix,
   setSkipNoLocation,
   claimContact,
   claimNext,
@@ -71,7 +73,9 @@ export async function uploadBatchHandler(req: Request, res: Response) {
     return res.status(400).json({ error: "В файле не найдено ни одного номера телефона" });
   }
 
-  const result = await createBatch(branchId, req.user!.id, fileName, rows);
+  // A manager's upload is their own base, served to them alone.
+  const ownerId = req.user!.role === Role.MANAGER ? req.user!.id : null;
+  const result = await createBatch(branchId, req.user!.id, fileName, rows, ownerId);
   // batch is null when every number was a duplicate — still a success (201),
   // the summary tells the manager nothing new was added.
   res.status(201).json({
@@ -160,6 +164,34 @@ export async function setMyOperatorHandler(req: Request, res: Response) {
   if (!parsed.success) return res.status(400).json({ error: "Неизвестный оператор" });
   await setPreferredOperator(req.user!.id, parsed.data.operator);
   res.status(204).send();
+}
+
+const mixSchema = z.object({ mix: z.number().int().min(0).max(100) });
+
+export async function getMyMixHandler(req: Request, res: Response) {
+  res.json({ mix: await getSharedMix(req.user!.id) });
+}
+
+export async function setMyMixHandler(req: Request, res: Response) {
+  const parsed = mixSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Укажите число от 0 до 100" });
+  await setSharedMix(req.user!.id, parsed.data.mix);
+  res.status(204).send();
+}
+
+// The caller's own bases (uploaded by a manager, served to them alone).
+export async function listMyBatchesHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.json({ batches: [] });
+  res.json({ batches: await listBatches(branchId, req.user!.id) });
+}
+
+export async function deleteMyBatchHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
+  const result = await deleteBatch(Number(req.params.id), branchId, req.user!.id);
+  if (!result.ok) return res.status(404).json({ error: "База не найдена" });
+  res.json(result);
 }
 
 export async function regionSummaryHandler(req: Request, res: Response) {
@@ -293,6 +325,8 @@ const convertSchema = z.object({
   managerName: z.string().optional(),
   // "код в:" field on the call card → the appeal's reportedTime.
   reportedTime: z.string().optional(),
+  // "Чья база" — confirmed on the call card, same list as the trubka's field.
+  source: z.string().trim().min(1, "Выберите, чья база"),
 });
 
 export async function convertToAppealHandler(req: Request, res: Response) {
@@ -316,7 +350,8 @@ export async function convertToAppealHandler(req: Request, res: Response) {
     parsed.data.description,
     parsed.data.orgName,
     parsed.data.managerName,
-    parsed.data.reportedTime
+    parsed.data.reportedTime,
+    parsed.data.source
   );
   if ("error" in result) {
     if (result.error === "not_found") return res.status(404).json({ error: "Контакт не найден" });

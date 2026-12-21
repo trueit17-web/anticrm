@@ -21,7 +21,7 @@ function formatDateTime(iso: string): string {
 // Upload
 // ---------------------------------------------------------------------------
 
-function UploadSection({ onUploaded }: { onUploaded: () => void }) {
+function UploadSection({ onUploaded, title = "Загрузить базу" }: { onUploaded: () => void; title?: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +66,7 @@ function UploadSection({ onUploaded }: { onUploaded: () => void }) {
 
   return (
     <section className="admin-field-card fit-content">
-      <h2>Загрузить базу</h2>
+      <h2>{title}</h2>
       <form className="inline-form" onSubmit={handleUpload}>
         <input type="file" accept=".csv,.xlsx,.txt" onChange={handleFileChange} />
         <button type="submit" disabled={!file || uploading}>
@@ -76,6 +76,123 @@ function UploadSection({ onUploaded }: { onUploaded: () => void }) {
       {result && <p className="muted">{result}</p>}
       {error && <p className="error-text">{error}</p>}
     </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// A manager's own bases and the «Миксовать» slider
+// ---------------------------------------------------------------------------
+
+function mixLabel(mix: number): string {
+  if (mix >= 100) return "только общие базы";
+  if (mix <= 0) return "только свои базы";
+  return `общие ${mix}% / свои ${100 - mix}%`;
+}
+
+function OwnBasesSection() {
+  const [mix, setMix] = useState(100);
+  const [batches, setBatches] = useState<ContactBatch[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api
+      .get<{ batches: ContactBatch[] }>("/contacts/my-batches")
+      .then((res) => setBatches(res.batches))
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Не удалось загрузить"));
+  }, []);
+
+  useEffect(() => {
+    load();
+    api
+      .get<{ mix: number }>("/contacts/my-mix")
+      .then((res) => setMix(res.mix))
+      .catch(() => {});
+  }, [load]);
+
+  function saveMix(value: number) {
+    setError(null);
+    api.patch("/contacts/my-mix", { mix: value }).catch((err) => {
+      setError(err instanceof ApiError ? err.message : "Не удалось сохранить");
+    });
+  }
+
+  async function handleDelete(b: ContactBatch) {
+    if (!window.confirm(`Удалить базу «${b.fileName}»? Невыданные номера будут удалены.`)) return;
+    setError(null);
+    try {
+      await api.delete(`/contacts/my-batches/${b.id}`);
+      load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Не удалось удалить");
+    }
+  }
+
+  const waiting = (b: ContactBatch) => b.counts.NEW ?? 0;
+
+  return (
+    <>
+      <div className="contacts-top-row">
+      <section className="admin-field-card fit-content">
+        <h2>Миксовать</h2>
+        <div className="own-bases-mix">
+          <span className="muted">Свои</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={mix}
+            aria-label="Миксовать"
+            onChange={(e) => setMix(Number(e.target.value))}
+            onPointerUp={(e) => saveMix(Number(e.currentTarget.value))}
+            onKeyUp={(e) => saveMix(Number(e.currentTarget.value))}
+          />
+          <span className="muted">Общие</span>
+          <strong>{mix}</strong>
+          <span className="muted">{mixLabel(mix)}</span>
+        </div>
+        <p className="muted">0 — звонки только по вашим базам, 100 — только по общим.</p>
+        {error && <p className="error-text">{error}</p>}
+      </section>
+      <UploadSection onUploaded={load} title="Загрузить свою базу" />
+      </div>
+
+      <div className="contacts-top-row">
+      <section className="admin-field-card">
+        <h2>Мои базы</h2>
+        {batches.length === 0 ? (
+          <p className="muted">Своих баз пока нет. Загруженная база выдаётся только вам.</p>
+        ) : (
+          <table className="appeals-table table-auto">
+            <thead>
+              <tr>
+                <th>Файл</th>
+                <th>Загружена</th>
+                <th>Всего</th>
+                <th>Осталось</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {batches.map((b) => (
+                <tr key={b.id}>
+                  <td>{b.fileName}</td>
+                  <td>{formatDateTime(b.createdAt)}</td>
+                  <td>{b.totalCount}</td>
+                  <td>{waiting(b)}</td>
+                  <td>
+                    <button type="button" className="delete-x" title="Удалить" aria-label="Удалить" onClick={() => handleDelete(b)}>
+                      <IconTrash width={13} height={13} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+      </div>
+    </>
   );
 }
 
@@ -921,7 +1038,10 @@ export function ContactsPage() {
               )}
             </>
           ) : (
-            <p className="empty-state">Звонки выдаются по кнопке «Звонить!» на странице трубок.</p>
+            <>
+              <OwnBasesSection />
+              <p className="muted">Звонки выдаются по кнопке «Звонить!» на странице трубок.</p>
+            </>
           )}
         </>
       )}

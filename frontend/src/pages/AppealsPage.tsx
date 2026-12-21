@@ -506,7 +506,7 @@ export function AppealsPage() {
         </header>
       )}
 
-      {showCallCard && <CallCardModal resumeContactId={resumeContactId} onClose={() => setShowCallCard(false)} />}
+      {showCallCard && <CallCardModal resumeContactId={resumeContactId} sourceOptions={optionValues(options, "SOURCE")} onClose={() => setShowCallCard(false)} />}
       {showMyCalls && (
         <MyCallsModal
           onClose={() => setShowMyCalls(false)}

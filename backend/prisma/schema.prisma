@@ -302,6 +302,9 @@ model User {
   uiVersion    String   @default("old")
   // «Прозвон»: contacts with a number of this carrier are handed out first.
   preferredOperator String?
+  // «Прозвон», «Миксовать»: 0 = only the user's own bases are handed out, 100 =
+  // only the shared ones, in between = the chance of drawing from the shared ones.
+  sharedMix Int @default(100)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -509,10 +512,14 @@ model ContactBatch {
   uploadedById Int
   uploadedBy   User     @relation("ContactBatchUploader", fields: [uploadedById], references: [id])
   createdAt    DateTime @default(now())
+  // A manager's own base: handed out only to this user, never shown to the
+  // branch's admins' lists and always on. null = a shared base.
+  ownerId      Int?
 
   contacts Contact[]
 
   @@index([branchId])
+  @@index([ownerId])
 }
 
 // One phone number from an uploaded batch, worked through the shared
