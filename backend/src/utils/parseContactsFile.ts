@@ -28,10 +28,12 @@ const ADDRESS_HEADERS = ["адрес", "адреса", "адрес клиент�
 const EXTRA_PHONES_HEADERS = ["доп номера", "доп. номера", "дополнительные номера", "доп телефон", "доп. телефон", "другие номера", "дополнительные телефоны", "дополнительный телефон", "доп телефоны", "доп. телефоны"];
 
 function canonicalLabel(label: string): string {
-  const lower = label.trim().toLowerCase().replace(/\.$/, "");
+  // A header may carry a trailing colon or dot: "Адреса:", "Доп. телефоны."
+  const clean = label.trim().replace(/[\s:]+$/, "");
+  const lower = clean.toLowerCase().replace(/\.$/, "");
   if (ADDRESS_HEADERS.includes(lower)) return "Адрес клиента";
   if (EXTRA_PHONES_HEADERS.includes(lower)) return "Дополнительные номера";
-  return label.trim();
+  return clean;
 }
 
 function rowsToContacts(rows: string[][]): ParsedContact[] {
