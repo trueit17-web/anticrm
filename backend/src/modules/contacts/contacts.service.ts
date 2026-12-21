@@ -974,10 +974,6 @@ export async function convertToAppeal(
       {
         branchId,
         operatorId: userId,
-        // Stamped at the insert: the column default is the transaction's start,
-        // which can be earlier than rows others created while this one waited,
-        // and the table is ordered by this date.
-        date: new Date(),
         phone: phone?.trim() || contact.phone,
         clientData,
         dep: dep || undefined,

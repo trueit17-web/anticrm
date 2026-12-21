@@ -23,7 +23,9 @@ export function listAppealsByDate(branchId: number, date: Date) {
   return prisma.appeal.findMany({
     where: { branchId, date: { gte: start, lt: end }, deletedAt: null },
     include: appealInclude,
-    orderBy: [{ date: "asc" }, { id: "asc" }],
+    // In the order they were added. "date" can't order a day: trubki typed in
+    // by hand carry the day's midnight, ones handed over from Прозвон the time.
+    orderBy: { id: "asc" },
   });
 }
 
