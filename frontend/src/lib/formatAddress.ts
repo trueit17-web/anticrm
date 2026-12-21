@@ -530,7 +530,9 @@ const filled = (p: Parsed) => [p.settlement, p.street, p.house, p.flat, p.corpus
 
 // Spellings are separated by ";", "||" or line breaks. Some files tag each with
 // the register it came from: "ГИБДД РФ 2020 03 VE: 614068 г пермь …".
-const SOURCE_PREFIX = /^\s*[A-ZА-ЯЁ0-9._ -]*(?:19|20)\d{2}[A-ZА-ЯЁ0-9._ -]*:\s*/;
+// Everything before the first ":" in capitals is the source, not the address;
+// a lone capitalised label ("РАЙОН: …") is left alone.
+const SOURCE_PREFIX = /^\s*(?:[A-ZА-ЯЁ0-9._-]+(?: +[A-ZА-ЯЁ0-9._-]+)+|[A-ZА-ЯЁ._-]*[0-9][A-ZА-ЯЁ0-9._-]*|(?!(?:АДРЕС|АДРЕСА|РАЙОН|ГОРОД|ОБЛАСТЬ|РЕГИОН|УЛИЦА|ДОМ|КВАРТИРА|ИНДЕКС|КРАЙ|РЕСПУБЛИКА|СЕЛО|ПОСЕЛОК|ОБЛ|ГОР)\s*:)[A-ZА-ЯЁ._-]{3,})(?: *- *[A-ZА-ЯЁ0-9._]+)*\s*:\s*/;
 
 export interface Spelling {
   text: string;
