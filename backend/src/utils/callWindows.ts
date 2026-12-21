@@ -166,7 +166,7 @@ function extractAddress(extraInfo: string | null | undefined): string | null {
 
 // Bump when the rules change: contacts classified by an older version are
 // re-checked at server start.
-export const REGION_RULE_VERSION = 2;
+export const REGION_RULE_VERSION = 3;
 
 // The "Регион" column wins when it names one region. Otherwise (no column,
 // "Несколько регионов", "Регион не распознан") the region is that of the
@@ -175,7 +175,9 @@ export function resolveRegion(extraInfo: string | null | undefined): { region: s
   const column = extractLabeled(extraInfo, REGION_LABELS);
   const useless = !column || /несколько|не распознан|отсутствует/i.test(column);
   if (!useless && (matchRegion(column) || regionsNamedIn(column).length === 1)) {
-    const region = expandAbbreviations(column);
+    // One spelling per region: "пермский край", "Пермский край" and "край пермский".
+    const named = regionsNamedIn(column);
+    const region = named.length === 1 ? named[0] : expandAbbreviations(column);
     return { region, group: timeGroupForRegion(region) };
   }
   const district = extractLabeled(extraInfo, ["район"]);

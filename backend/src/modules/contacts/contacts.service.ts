@@ -16,7 +16,7 @@ import {
 import { contactOperators, REMOVED_OPERATOR, stripRemovedOperator } from "../../utils/mobileOperator";
 import { isExcludedRegion } from "../../utils/addressRegion";
 import { formatName } from "../../utils/formatName";
-import { pickRegion } from "./regionWeights";
+import { pickRegion, regionKey } from "./regionWeights";
 import ExcelJS from "exceljs";
 import { normalizePhone } from "../../utils/normalizePhone";
 
@@ -1024,7 +1024,7 @@ export async function getRegionSummary(branchId: number) {
   const byGroup = new Map<TimeGroup, Map<string, Row>>();
   for (const g of groups) {
     const group = (g.timeGroup ?? timeGroupForRegion(g.region)) as TimeGroup;
-    const regionName = g.region?.trim() ? g.region.trim() : "Не указан";
+    const regionName = regionKey(g.region);
     const key = regionName.toLowerCase();
     const rows = byGroup.get(group) ?? new Map<string, Row>();
     const row = rows.get(key) ?? { region: regionName, total: 0, inActive: 0 };

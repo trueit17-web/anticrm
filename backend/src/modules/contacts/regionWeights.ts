@@ -13,7 +13,10 @@ export function regionKey(region: string | null): string {
   const text = region?.trim() ?? "";
   if (!text) return "Не указан";
   const named = regionsNamedIn(text);
-  return named.length === 1 ? named[0] : text;
+  if (named.length === 1) return named[0];
+  // Anything else: spellings differing only in case are one region.
+  const lower = text.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
 // A "region" of more than three words is a wrongly parsed address — no slider

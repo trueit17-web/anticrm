@@ -97,7 +97,8 @@ const PATTERNS = REGION_PATTERNS.map(([re, name]) => [new RegExp(re), name] as c
 
 // "ул. Калужская" / "калужская ул" name a street, not a region.
 const STREET = "(?:ул|улица|пр|пр-кт|пр-т|проспект|пер|переулок|б-р|бульвар|ш|шоссе|наб|набережная|проезд|тракт|пл|площадь)";
-const STREET_BEFORE = new RegExp(`(^|[\\s,])${STREET}\\.?\\s*[а-я-]+(?:ая|ой|ий|ый)(?![а-я])`, "g");
+// The type ends at a dot or a space: "пер мский" is not a lane — "пермский" is a word.
+const STREET_BEFORE = new RegExp(`(^|[\\s,])${STREET}(?:\\.\\s*|\\s+)[а-я-]+(?:ая|ой|ий|ый)(?![а-я])`, "g");
 const STREET_AFTER = new RegExp(`[а-я-]+(?:ая|ой|ий|ый)\\s+${STREET}(?![а-я])`, "g");
 
 const lower = (s: string) => expandAbbreviations(s).toLowerCase().replace(/ё/g, "е");
