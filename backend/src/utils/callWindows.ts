@@ -96,7 +96,7 @@ export function timeGroupForRegion(region: string | null | undefined): TimeGroup
 }
 
 const ADDRESS_LABELS = ["адрес", "адреса", "адрес клиента", "адреса клиента", "address"];
-const REGION_LABELS = ["регион", "область", "обл", "обл.", "регион/область", "область/регион", "регион (область)", "край", "субъект", "регионы по адресам", "регион по адресам", "регионы по адресу", "регион по адресу", "регионы", "region"];
+const REGION_LABELS = ["регион", "область", "обл", "обл.", "регион/область", "область/регион", "регион (область)", "край", "субъект", "регионы по адресам", "регион по адресам", "регионы по адресу", "регион по адресу", "регион прописки", "регионы", "region"];
 
 // Pulls the "Регион: …" value back out of a flattened extraInfo string.
 export function extractRegion(extraInfo: string | null | undefined): string | null {
@@ -166,7 +166,7 @@ function extractAddress(extraInfo: string | null | undefined): string | null {
 
 // Bump when the rules change: contacts classified by an older version are
 // re-checked at server start.
-export const REGION_RULE_VERSION = 1;
+export const REGION_RULE_VERSION = 2;
 
 // The "Регион" column wins when it names one region. Otherwise (no column,
 // "Несколько регионов", "Регион не распознан") the region is that of the
