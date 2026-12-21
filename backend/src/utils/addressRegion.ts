@@ -2,7 +2,7 @@
 // picks as the main one, not by whatever else the cell mentions.
 import { CITY_REGIONS } from "./cityRegions";
 import { expandAbbreviations } from "./expandAbbreviations";
-import { normalizeAddress } from "./formatAddress";
+import { normalizeAddress, splitSpellings } from "./formatAddress";
 
 const REGION_PATTERNS: [string, string][] = [
   ["москва(?![а-я])", "Москва"],
@@ -141,7 +141,7 @@ export function regionFromAddress(cell: string | null | undefined, district?: st
 
   // Otherwise the spellings of this very address say it: those naming the
   // town, or — with no town at all — the first spelling of the cell.
-  const variants = cell.split(";");
+  const variants = splitSpellings(cell).map((s) => s.text);
   const about = city ? variants.filter((v) => mentions(v, city)) : variants.slice(0, 1);
   const votes = new Map<string, number>();
   for (const v of about) for (const name of regionsNamedIn(v)) votes.set(name, (votes.get(name) ?? 0) + 1);

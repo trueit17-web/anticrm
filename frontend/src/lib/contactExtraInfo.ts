@@ -51,6 +51,12 @@ export const DEPOSIT_LABELS = [
   "deposit",
 ];
 
+// Also with a year: "Сумма депозитов 2023", "Депозиты 2024".
+export function isDepositLabel(label: string): boolean {
+  const l = label.trim().toLowerCase();
+  return DEPOSIT_LABELS.includes(l) || /^(?:общая\s+)?(?:сумма\s+)?депозит\S*\s+(?:за\s+)?(?:19|20)\d{2}(?:\s*г\.?)?$/.test(l);
+}
+
 export interface ExtraInfoField {
   label: string | null;
   value: string;
@@ -101,7 +107,7 @@ export function parseExtraInfo(extraInfo: string | null | undefined): ParsedExtr
     // these off the parsed result directly.
     if (REGION_LABELS.includes(labelLower)) region = value;
     if (labelLower === "район") district = value;
-    if (DEPOSIT_LABELS.includes(labelLower)) depositTotal = value;
+    if (isDepositLabel(labelLower)) depositTotal = value;
 
     if (BIRTH_DATE_LABELS.includes(labelLower)) {
       birthDate = normalizeJsDateString(value);

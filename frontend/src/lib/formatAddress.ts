@@ -157,7 +157,7 @@ function preprocess(variant: string): string {
   t = t.replace(/(?:а\.\s*окр\.\s*|ао\.?\s+)?(?:ханты-мансийский|ямало-ненецкий)\s+(?:автономный округ|ао)(?:\s*-\s*югра)?(?:\s+ао)?/g, " ");
   t = t.replace(/(^|[\s,])(?:внутригородской\s+)?округ\s+[а-я-]+(?:ий|ый)(?=\s*,)/g, "$1");
   t = t.replace(/[а-я-]+\s+внутригородской\s+округ/g, " ");
-  t = t.replace(/(^|[\s,])край\s+[а-я-]+(?:ский|цкий)(?=[\s,]|$)/g, "$1");
+  t = t.replace(/(^|[\s,])край\.?\s+[а-я-]+(?:ский|цкий)(?=[\s,]|$)/g, "$1");
   t = t.replace(/(^|[\s,])(?:край|рб|татарстн)(?=\s*[\s,])/g, "$1");
   // "17-а" / "22 лит.д" → one house token.
   t = t.replace(/(\d+)\s*-\s*([а-д])(?![а-я])/g, "$1$2");
@@ -503,17 +503,41 @@ function fitsInto(part: string[], full: string[]): boolean {
 
 const filled = (p: Parsed) => [p.settlement, p.street, p.house, p.flat, p.corpus].filter(Boolean).length;
 
+// Spellings are separated by ";", "||" or line breaks. Some files tag each with
+// the register it came from: "ГИБДД РФ 2020 03 VE: 614068 г пермь …".
+const SOURCE_PREFIX = /^\s*[A-ZА-ЯЁ0-9._ -]*(?:19|20)\d{2}[A-ZА-ЯЁ0-9._ -]*:\s*/;
+
+export interface Spelling {
+  text: string;
+  // Newer registers are more trustworthy than the ones of the 2000s–2010s.
+  weight: number;
+}
+
+export function splitSpellings(cell: string): Spelling[] {
+  return cell
+    .split(/;|\|\||\n/)
+    .map((raw) => {
+      const tag = SOURCE_PREFIX.exec(raw);
+      const year = tag ? Math.max(...(tag[0].match(/(?:19|20)\d{2}/g) ?? ["0"]).map(Number)) : 0;
+      return { text: raw.replace(SOURCE_PREFIX, "").trim(), weight: year >= 2020 ? 2 : 1 };
+    })
+    .filter((s) => s.text);
+}
+
 // `district` is the file's separate "Район" column: when it holds a city name,
 // it supplies the city an address leaves out.
 export function normalizeAddress(cell: string, district?: string | null): NormalizedAddress {
   const hint = (district ?? "").toLowerCase().replace(/ё/g, "е").replace(/^\s*(?:г\.|г\s|город\s)\s*/, "").replace(/[\s.,]+$/, "").trim();
   const cityHint = ALL_CITIES.has(hint) ? hint : "";
-  const variants = cell.split(";").map((v) => v.trim()).filter(Boolean);
+  const spellings = splitSpellings(cell);
+  const variants = spellings.map((s) => s.text);
   const cities = citiesInCell(variants);
   const parsed = variants
-    .map((v, order) => ({ p: parseVariant(v, cities, cityHint), order }))
-    .filter((x): x is { p: Parsed; order: number } => x.p !== null)
-    .filter((x) => x.p.house);
+    .map((v, order) => ({ p: parseVariant(v, cities, cityHint), order, weight: spellings[order].weight }))
+    .filter((x): x is { p: Parsed; order: number; weight: number } => x.p !== null)
+    .filter((x) => x.p.house)
+    // "пермь 224 53": a town's name taken for a street, with no town found.
+    .filter((x) => x.p.settlement || !ALL_CITIES.has(x.p.street.toLowerCase().replace(/^(?:ул|пр-кт|пер|ш)\.\s*/, "")));
   // Villages often have no streets: accept "п. Заречный, д. 51" when no
   // spelling in the cell names one.
   const withStreet = parsed.filter((x) => x.p.street);
@@ -528,7 +552,7 @@ export function normalizeAddress(cell: string, district?: string | null): Normal
     const key = keys(x.p);
     const group = groups.find((g) => fitsInto(key, g.key) && sameHouse(x.p, g.p));
     if (group) {
-      group.votes++;
+      group.votes += x.weight;
       group.order = Math.min(group.order, x.order);
       // Fill details the representative spelling lacks.
       // "27/2" turns into "27, корп. 2" when another spelling says so.
@@ -539,7 +563,7 @@ export function normalizeAddress(cell: string, district?: string | null): Normal
       // "ул." is the default guess — an explicit type from another spelling wins.
       if (group.p.streetType === "ул." && x.p.streetType !== "ул.") group.p.streetType = x.p.streetType;
     } else {
-      groups.push({ p: { ...x.p }, key, votes: 1, order: x.order });
+      groups.push({ p: { ...x.p }, key, votes: x.weight, order: x.order });
     }
   }
   // On equal votes a spelling that names the town or village wins.

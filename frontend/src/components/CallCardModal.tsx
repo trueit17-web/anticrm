@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
 import { Contact, ContactStatus } from "../types";
 import { detectMobileOperator } from "../lib/mobileOperator";
-import { DEPOSIT_LABELS, fullNameIncludesBirthDate, parseExtraInfo, REGION_LABELS } from "../lib/contactExtraInfo";
+import { fullNameIncludesBirthDate, isDepositLabel, parseExtraInfo, REGION_LABELS } from "../lib/contactExtraInfo";
 import { regionLocalTime } from "../lib/regionTime";
 import { formatMoney } from "../lib/money";
 import { formatName } from "../lib/formatName";
@@ -450,7 +450,7 @@ export function CallCardModal({ onClose, resumeContactId }: { onClose: () => voi
                       {restNoRegion.map((f, i) => (
                         <div key={i}>
                           {f.label && <strong>{f.label}: </strong>}
-                          {f.label && DEPOSIT_LABELS.includes(f.label.toLowerCase()) ? formatMoney(f.value) : f.value}
+                          {f.label && isDepositLabel(f.label) ? formatMoney(f.value) : f.value}
                         </div>
                       ))}
                     </>
