@@ -86,6 +86,7 @@ export async function uploadBatchHandler(req: Request, res: Response) {
       duplicatesInFile: result.duplicatesInFile,
       alreadyInBranch: result.alreadyInBranch,
       excludedRegion: result.excludedRegion,
+      excludedOperator: result.excludedOperator,
     },
   });
 }

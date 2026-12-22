@@ -13,7 +13,14 @@ import {
   timeGroupForRegion,
   TimeGroup,
 } from "../../utils/callWindows";
-import { contactOperators, REMOVED_OPERATOR, stripRemovedOperator } from "../../utils/mobileOperator";
+import {
+  contactOperators,
+  detectMobileOperator,
+  hasRemovedNumber,
+  REMOVED_CODES,
+  REMOVED_OPERATOR,
+  stripRemovedOperator,
+} from "../../utils/mobileOperator";
 import { isExcludedRegion } from "../../utils/addressRegion";
 import { formatName } from "../../utils/formatName";
 import { pickRegion, regionKey } from "./regionWeights";
@@ -287,7 +294,7 @@ function visibleQueueWhere(
     batch: { isActive: true, ...batchScope },
     // A contact released back into the queue may still carry such a number
     // until the next server start cleans it.
-    NOT: { operators: { has: REMOVED_OPERATOR } },
+    NOT: [{ operators: { has: REMOVED_OPERATOR } }, ...REMOVED_CODES.map((code) => ({ phone: { startsWith: `+7${code}` } }))],
     // Only contacts whose region's call window is open right now (null =
     // not classified yet, treated as unrestricted) — unless the branch has
     // the automatic switching turned off.
@@ -541,21 +548,27 @@ export async function setPreferredOperator(userId: number, operator: string | nu
   await prisma.user.update({ where: { id: userId }, data: { preferredOperator: operator } });
 }
 
-// Removes the excluded carrier from contacts still waiting in a queue: deletes
+// Removes the excluded carrier and codes from contacts still waiting in a queue: deletes
 // those with no other number, moves the rest to their other number. Contacts
 // already called are left as they were.
 export async function removeOperatorContacts(only: Prisma.ContactWhereInput = {}) {
   let removed = 0;
   let cleaned = 0;
+  // The removed codes belong to МТС, so these two carriers cover every candidate.
+  const operators = [REMOVED_OPERATOR, ...REMOVED_CODES.map((code) => detectMobileOperator(`+7${code}0000000`))];
+  let after = 0;
   for (;;) {
     const rows = await prisma.contact.findMany({
-      where: { AND: [only, { status: ContactStatus.NEW, operators: { has: REMOVED_OPERATOR } }] },
+      where: { AND: [only, { id: { gt: after }, status: ContactStatus.NEW, operators: { hasSome: operators } }] },
       select: { id: true, batchId: true, phone: true, extraInfo: true },
-      take: 500,
+      orderBy: { id: "asc" },
+      take: 2000,
     });
     if (rows.length === 0) break;
+    after = rows[rows.length - 1].id;
     const gone = new Map<number, number[]>();
     for (const r of rows) {
+      if (!hasRemovedNumber(r.phone, r.extraInfo)) continue;
       const kept = stripRemovedOperator(r.phone, r.extraInfo);
       if (kept) {
         const { count } = await prisma.contact.updateMany({
@@ -576,7 +589,7 @@ export async function removeOperatorContacts(only: Prisma.ContactWhereInput = {}
     }
   }
   if (removed || cleaned) {
-    console.log(`${REMOVED_OPERATOR}: removed ${removed} queued contacts, dropped the number from ${cleaned}`);
+    console.log(`Excluded numbers: removed ${removed} queued contacts, dropped the number from ${cleaned}`);
   }
   await prisma.user.updateMany({ where: { preferredOperator: REMOVED_OPERATOR }, data: { preferredOperator: null } });
 }

@@ -61,6 +61,10 @@ const EXTRA_PHONE_LABELS = [
 // Carriers of every number the contact has (main and "Доп. номера"). Never
 // empty, which is how the backfill tells computed rows apart.
 export function contactOperators(phone: string, extraInfo: string | null | undefined): string[] {
+  return [...new Set(contactNumbers(phone, extraInfo).map(detectMobileOperator))];
+}
+
+function contactNumbers(phone: string, extraInfo: string | null | undefined): string[] {
   const numbers = [phone];
   for (const part of (extraInfo ?? "").split(";")) {
     const sep = part.indexOf(":");
@@ -68,14 +72,23 @@ export function contactOperators(phone: string, extraInfo: string | null | undef
       numbers.push(...part.slice(sep + 1).split(",").filter((p) => p.trim()));
     }
   }
-  return [...new Set(numbers.map(detectMobileOperator))];
+  return numbers;
 }
 
-// Numbers of this carrier are removed from the bases, not called.
+// Numbers of this carrier, and of these +7 codes, are removed from the bases,
+// not called.
 export const REMOVED_OPERATOR = "Билайн";
-const isRemoved = (phone: string) => detectMobileOperator(phone) === REMOVED_OPERATOR;
+export const REMOVED_CODES = ["910"];
+const isRemoved = (phone: string) => {
+  const digits = phone.replace(/\D/g, "");
+  return detectMobileOperator(phone) === REMOVED_OPERATOR || (digits.length >= 10 && REMOVED_CODES.includes(digits.slice(-10, -7)));
+};
 
-// The contact without its removed-carrier numbers: another of its numbers
+export function hasRemovedNumber(phone: string, extraInfo: string | null | undefined): boolean {
+  return contactNumbers(phone, extraInfo).some(isRemoved);
+}
+
+// The contact without its removed numbers: another of its numbers
 // takes over as the main one. null = it has no other number.
 export function stripRemovedOperator(
   phone: string,
