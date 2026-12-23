@@ -135,12 +135,14 @@ export function hasRemovedNumber(phone: string, extraInfo: string | null | undef
   return contactNumbers(phone, extraInfo).some(isRemoved);
 }
 
-// The contact without its removed numbers: another of its numbers
-// takes over as the main one. null = it has no other number.
+// The contact without its removed numbers. null = the whole contact goes: its
+// main number is on the removed carrier, or it has nothing but removed numbers.
+// A main number with a removed code gives way to another of its numbers.
 export function stripRemovedOperator(
   phone: string,
   extraInfo: string | null | undefined
 ): { phone: string; extraInfo: string | null } | null {
+  if (detectMobileOperator(phone) === REMOVED_OPERATOR) return null;
   let main = isRemoved(phone) ? null : phone;
   const parts = (extraInfo ?? "").split(";").map((part) => {
     const sep = part.indexOf(":");

@@ -51,7 +51,7 @@ export interface CreateBatchResult {
   duplicatesInFile: number; // dropped: the same normalized number appeared earlier in this file
   alreadyInBranch: number; // dropped: that normalized number is already a contact in this branch
   excludedRegion: number; // dropped: Крым, ДНР/Донецк, Харьков
-  excludedOperator: number; // dropped: no number besides the removed carrier's
+  excludedOperator: number; // dropped: main number on the removed carrier, or only removed numbers
 }
 
 export async function createBatch(
