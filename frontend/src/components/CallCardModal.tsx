@@ -9,7 +9,6 @@ import { formatName } from "../lib/formatName";
 import { normalizeAddress } from "../lib/formatAddress";
 import { IconPhone, IconX } from "./icons";
 import { CopyButton } from "./CopyButton";
-import { usePreferredOperator } from "../hooks/usePreferredOperator";
 import { POSTPONED_EVENT } from "./PostponedContacts";
 
 // "Звонить!" — grabs the next contact off the shared queue and shows it as
@@ -53,7 +52,6 @@ export function CallCardModal({
   // Which tel: link was actually tapped — defaults to the main number, but
   // switches if the manager calls one of the "Доп. номера" links instead.
   const [calledPhone, setCalledPhone] = useState<string | null>(null);
-  const [preferredOperator] = usePreferredOperator(true);
   // Auto-lookups triggered off the new contact's "ИНН ЮЛ"/"Адрес" fields —
   // null just means "nothing found yet / no source data", distinguished
   // from "still searching" by the *Loading flags below.
@@ -314,9 +312,9 @@ export function CallCardModal({
   }, [contact]);
 
   // The number of the preferred carrier goes first, the rest are additional.
-  const numbers = contact ? [contact.phone, ...info.extraPhones] : [];
-  const mainPhone = numbers.find((p) => detectMobileOperator(p) === preferredOperator) ?? numbers[0] ?? "";
-  const otherPhones = numbers.filter((p) => p !== mainPhone);
+  // The base's main number stays the main one, whatever carrier is preferred.
+  const mainPhone = contact?.phone ?? "";
+  const otherPhones = info.extraPhones.filter((p) => p !== mainPhone);
 
   if (minimized) {
     return (

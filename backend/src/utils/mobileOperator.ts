@@ -35,6 +35,11 @@ const CODE_MAP: Record<string, string> = {
 // The carriers this table can identify — offered as pet-rule targets.
 export const MOBILE_OPERATORS = ["МТС", "Билайн", "МегаФон", "Tele2"] as const;
 
+// The +7 codes of one carrier, to pick contacts by their main number.
+export function codesOfOperator(operator: string): string[] {
+  return Object.keys(CODE_MAP).filter((code) => CODE_MAP[code] === operator);
+}
+
 export function detectMobileOperator(rawPhone: string): string {
   const digits = rawPhone.replace(/\D/g, "");
   const local = digits.length > 10 ? digits.slice(-10) : digits;

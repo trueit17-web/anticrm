@@ -14,6 +14,7 @@ import {
   TimeGroup,
 } from "../../utils/callWindows";
 import {
+  codesOfOperator,
   contactOperators,
   detectMobileOperator,
   hasRemovedNumber,
@@ -730,10 +731,14 @@ export async function claimNext(branchId: number, userId: number, client: string
       const visible: Prisma.ContactWhereInput = deposit.kind
         ? { AND: [inQueue, { [DEPOSIT_COLUMNS[deposit.kind]]: { gte: deposit.min } }] }
         : inQueue;
-      // The manager's carrier first; anything else once those run out.
+      // Contacts whose main number is on the manager's carrier first; anything
+      // else once those run out.
+      const onCarrier = preferred
+        ? codesOfOperator(preferred).map((code) => ({ phone: { startsWith: `+7${code}` } }))
+        : [];
       return (
-        (preferred
-          ? await nextInRotation(tx, await pickRegion(tx, branchId, { AND: [visible, { operators: { has: preferred } }] }))
+        (onCarrier.length
+          ? await nextInRotation(tx, await pickRegion(tx, branchId, { AND: [visible, { OR: onCarrier }] }))
           : null) ?? (await nextInRotation(tx, await pickRegion(tx, branchId, visible)))
       );
     };
