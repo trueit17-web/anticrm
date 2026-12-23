@@ -22,6 +22,7 @@ import {
   separatePhones,
   stripRemovedOperator,
 } from "../../utils/mobileOperator";
+import { contactDeposits, DEPOSIT_COLUMNS, DEPOSIT_RULE_VERSION, DepositKind } from "../../utils/deposits";
 import { isExcludedRegion } from "../../utils/addressRegion";
 import { formatName } from "../../utils/formatName";
 import { pickRegion, regionKey } from "./regionWeights";
@@ -139,6 +140,8 @@ export async function createBatch(
       timeGroup: r.group,
       regionRule: REGION_RULE_VERSION,
       operators: contactOperators(r.phone, r.extraInfo),
+      ...contactDeposits(r.extraInfo),
+      depositRule: DEPOSIT_RULE_VERSION,
     })),
   });
 
@@ -249,6 +252,17 @@ async function userBatchScope(
 export async function getSharedMix(userId: number, db: Prisma.TransactionClient = prisma) {
   const user = await db.user.findUnique({ where: { id: userId }, select: { sharedMix: true } });
   return user?.sharedMix ?? 100;
+}
+
+export async function getDepositThreshold(userId: number, db: Prisma.TransactionClient = prisma) {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { role: true, depositKind: true, depositMin: true } });
+  // The threshold is a managers' setting — admins have no control to lift it.
+  const kind = user?.role === Role.MANAGER && user.depositKind && user.depositKind in DEPOSIT_COLUMNS ? (user.depositKind as DepositKind) : null;
+  return { kind, min: user?.depositMin ?? 0 };
+}
+
+export async function setDepositThreshold(userId: number, kind: DepositKind | null, min: number) {
+  await prisma.user.update({ where: { id: userId }, data: { depositKind: kind, depositMin: min } });
 }
 
 export async function setSharedMix(userId: number, mix: number) {
@@ -549,6 +563,25 @@ export async function setPreferredOperator(userId: number, operator: string | nu
   await prisma.user.update({ where: { id: userId }, data: { preferredOperator: operator } });
 }
 
+// Reads the deposits of contacts stored before the current rule.
+export async function backfillContactDeposits() {
+  for (;;) {
+    const rows = await prisma.contact.findMany({
+      where: { depositRule: { lt: DEPOSIT_RULE_VERSION } },
+      select: { id: true, extraInfo: true },
+      take: 2000,
+    });
+    if (rows.length === 0) return;
+    const none: number[] = [];
+    for (const r of rows) {
+      const found = contactDeposits(r.extraInfo);
+      if (Object.values(found).every((v) => v === null)) none.push(r.id);
+      else await prisma.contact.update({ where: { id: r.id }, data: { ...found, depositRule: DEPOSIT_RULE_VERSION } });
+    }
+    await prisma.contact.updateMany({ where: { id: { in: none } }, data: { depositRule: DEPOSIT_RULE_VERSION } });
+  }
+}
+
 // Separates numbers written together in contacts still waiting in a queue.
 export async function separateQueuedPhones(only: Prisma.ContactWhereInput = {}) {
   let separated = 0;
@@ -690,8 +723,13 @@ export async function claimNext(branchId: number, userId: number, client: string
     const own = ownBatch(branchId, userId);
     const mix = await getSharedMix(userId, tx);
     const preferred = await getPreferredOperator(userId, tx);
+    const deposit = await getDepositThreshold(userId, tx);
     const pick = async (scope: Prisma.ContactBatchWhereInput) => {
-      const visible = visibleQueueWhere(scope, settings);
+      const inQueue = visibleQueueWhere(scope, settings);
+      // A contact without that deposit in its base doesn't pass a threshold.
+      const visible: Prisma.ContactWhereInput = deposit.kind
+        ? { AND: [inQueue, { [DEPOSIT_COLUMNS[deposit.kind]]: { gte: deposit.min } }] }
+        : inQueue;
       // The manager's carrier first; anything else once those run out.
       return (
         (preferred

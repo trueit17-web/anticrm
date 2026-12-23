@@ -19,6 +19,8 @@ import {
   resetRegionWeightsHandler,
   findContactHoldersHandler,
   setCallWindowsHandler,
+  getMyDepositHandler,
+  setMyDepositHandler,
   getMyMixHandler,
   setMyMixHandler,
   listMyBatchesHandler,
@@ -78,6 +80,9 @@ contactsRouter.patch("/my-operator", asyncHandler(setMyOperatorHandler));
 // «Миксовать»: how often «Звонить!» draws from the shared bases rather than the user's own.
 contactsRouter.get("/my-mix", asyncHandler(getMyMixHandler));
 contactsRouter.patch("/my-mix", asyncHandler(setMyMixHandler));
+// The deposit threshold «Звонить!» keeps to.
+contactsRouter.get("/my-deposit", asyncHandler(getMyDepositHandler));
+contactsRouter.patch("/my-deposit", asyncHandler(setMyDepositHandler));
 // A manager's own bases.
 contactsRouter.get("/my-batches", asyncHandler(listMyBatchesHandler));
 contactsRouter.delete("/my-batches/:id", asyncHandler(deleteMyBatchHandler));

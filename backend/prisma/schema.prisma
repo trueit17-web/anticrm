@@ -305,6 +305,10 @@ model User {
   // «Прозвон», «Миксовать»: 0 = only the user's own bases are handed out, 100 =
   // only the shared ones, in between = the chance of drawing from the shared ones.
   sharedMix Int @default(100)
+  // «Прозвон»: only contacts whose deposit of this kind (see utils/deposits.ts)
+  // is at least depositMin are handed out. null = no threshold.
+  depositKind String? @default("expected2025")
+  depositMin  Float?  @default(3000000)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -548,6 +552,11 @@ model Contact {
   regionRule Int @default(0)
   // Carriers of all the contact's numbers (see utils/mobileOperator.ts).
   operators  String[] @default([])
+  // Deposits read from extraInfo, and the DEPOSIT_RULE_VERSION that read them.
+  depExpected2025 Float?
+  depActual2025   Float?
+  depSum2023      Float?
+  depositRule     Int    @default(0)
 
   status ContactStatus @default(NEW)
 

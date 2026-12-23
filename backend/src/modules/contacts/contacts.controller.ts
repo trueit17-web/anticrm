@@ -4,6 +4,7 @@ import { ContactStatus, Role } from "@prisma/client";
 import { z } from "zod";
 import { resolveBranchId } from "../../utils/branchScope";
 import { listAccessibleBranches } from "../branches/branches.service";
+import { DEPOSIT_KINDS } from "../../utils/deposits";
 import { parseContactsFile } from "../../utils/parseContactsFile";
 import { lookupOrganizationByInn } from "../../utils/dadataLookup";
 import { cleanAddress } from "../../utils/dadataAddress";
@@ -23,6 +24,8 @@ import {
   setPreferredOperator,
   getSharedMix,
   setSharedMix,
+  getDepositThreshold,
+  setDepositThreshold,
   setSkipNoLocation,
   claimContact,
   claimNext,
@@ -164,6 +167,19 @@ export async function setMyOperatorHandler(req: Request, res: Response) {
   const parsed = operatorSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Неизвестный оператор" });
   await setPreferredOperator(req.user!.id, parsed.data.operator);
+  res.status(204).send();
+}
+
+const depositSchema = z.object({ kind: z.enum(DEPOSIT_KINDS).nullable(), min: z.number().min(0).max(1e12) });
+
+export async function getMyDepositHandler(req: Request, res: Response) {
+  res.json(await getDepositThreshold(req.user!.id));
+}
+
+export async function setMyDepositHandler(req: Request, res: Response) {
+  const parsed = depositSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Проверьте вид депозита и сумму" });
+  await setDepositThreshold(req.user!.id, parsed.data.kind, parsed.data.min);
   res.status(204).send();
 }
 

@@ -40,8 +40,7 @@ export const REGION_LABELS = [
   "регионы",
   "region",
 ];
-// Also captured-but-kept-in-`rest`: the call card pre-fills its "Деп." field
-// from this so the manager doesn't retype the deposit total by hand.
+// Deposit columns stay in `rest`; the call card shows them as money.
 export const DEPOSIT_LABELS = [
   "общая сумма депозитов",
   "сумма депозитов",
@@ -55,7 +54,7 @@ export const DEPOSIT_LABELS = [
 // Also with a year: "Сумма депозитов 2023", "Депозиты 2024".
 export function isDepositLabel(label: string): boolean {
   const l = label.trim().toLowerCase();
-  return DEPOSIT_LABELS.includes(l) || /^(?:общая\s+)?(?:сумма\s+)?депозит\S*\s+(?:за\s+)?(?:19|20)\d{2}(?:\s*г\.?)?$/.test(l);
+  return DEPOSIT_LABELS.includes(l) || /^(?:ожидаемый|фактический)\s+депозит\S*\s+(?:19|20)\d{2}(?:\s*г\.?)?$/.test(l) || /^(?:общая\s+)?(?:сумма\s+)?депозит\S*\s+(?:за\s+)?(?:19|20)\d{2}(?:\s*г\.?)?$/.test(l);
 }
 
 export interface ExtraInfoField {

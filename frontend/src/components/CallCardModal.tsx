@@ -164,10 +164,7 @@ export function CallCardModal({
         setCalledPhone(res.contact?.phone ?? null);
         if (res.contact?.resultNote) setDescription(res.contact.resultNote);
         if (res.contact) {
-          const { inn, address, region, district, depositTotal } = parseExtraInfo(res.contact.extraInfo);
-          // Pre-fill "Деп." from the uploaded deposit total; the manager can
-          // still overwrite it before pressing "Передать".
-          if (depositTotal) setDep(depositTotal);
+          const { inn, address, region, district } = parseExtraInfo(res.contact.extraInfo);
           if (inn) lookupOrg(inn, generation);
           // The stored region is judged by the main address; the column may
           // say "Несколько регионов".

@@ -1,4 +1,4 @@
-import { ChangeEvent, Fragment, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, Fragment, FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { api, ApiError, getActiveBranchId } from "../api/client";
@@ -21,7 +21,12 @@ function formatDateTime(iso: string): string {
 // Upload
 // ---------------------------------------------------------------------------
 
-function UploadSection({ onUploaded, title = "Загрузить базу" }: { onUploaded: () => void; title?: string }) {
+function UploadSection({ onUploaded, title = "Загрузить базу", className = "", children }: {
+  onUploaded: () => void;
+  title?: string;
+  className?: string;
+  children?: ReactNode;
+}) {
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +70,7 @@ function UploadSection({ onUploaded, title = "Загрузить базу" }: { 
   }
 
   return (
-    <section className="admin-field-card fit-content">
+    <section className={`admin-field-card fit-content ${className}`}>
       <h2>{title}</h2>
       <form className="inline-form" onSubmit={handleUpload}>
         <input type="file" accept=".csv,.xlsx,.txt" onChange={handleFileChange} />
@@ -75,7 +80,84 @@ function UploadSection({ onUploaded, title = "Загрузить базу" }: { 
       </form>
       {result && <p className="muted">{result}</p>}
       {error && <p className="error-text">{error}</p>}
+      {children}
     </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The deposit threshold «Звонить!» keeps to
+// ---------------------------------------------------------------------------
+
+const DEPOSIT_KINDS: [string, string][] = [
+  ["expected2025", "Ожидаемый депозит 2025"],
+  ["actual2025", "Фактический депозит 2025"],
+  ["sum2023", "Сумма депозитов 2023"],
+];
+
+function DepositThreshold() {
+  const [kind, setKind] = useState("");
+  const [min, setMin] = useState("");
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .get<{ kind: string | null; min: number }>("/contacts/my-deposit")
+      .then((res) => {
+        setKind(res.kind ?? "");
+        setMin(res.min ? res.min.toLocaleString("ru-RU") : "");
+      })
+      .catch(() => {});
+  }, []);
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault();
+    setStatus(null);
+    setError(null);
+    const value = Number(min.replace(/\s/g, "").replace(",", ".") || 0);
+    if (!Number.isFinite(value) || value < 0) {
+      setError("Укажите сумму числом");
+      return;
+    }
+    try {
+      await api.patch("/contacts/my-deposit", { kind: kind || null, min: value });
+      setStatus(
+        kind
+          ? `Выдаются только контакты, где «${DEPOSIT_KINDS.find(([k]) => k === kind)![1]}» от ${value.toLocaleString("ru-RU")} ₽.`
+          : "Порог выключен: выдаются все контакты."
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Не удалось сохранить");
+    }
+  }
+
+  return (
+    <>
+      <h2>Уровень депозитов для звонков</h2>
+      <form className="inline-form" onSubmit={handleSave}>
+        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Вид депозита">
+          <option value="">Без порога</option>
+          {DEPOSIT_KINDS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <input
+          inputMode="numeric"
+          value={min}
+          onChange={(e) => setMin(e.target.value)}
+          placeholder="от суммы, ₽"
+          aria-label="От какой суммы"
+          disabled={!kind}
+        />
+        <button type="submit">Сохранить</button>
+      </form>
+      <p className="muted">Порог действует на все ваши звонки. Контакты без выбранного депозита при нём не выдаются.</p>
+      {status && <p className="muted">{status}</p>}
+      {error && <p className="error-text">{error}</p>}
+    </>
   );
 }
 
@@ -132,7 +214,7 @@ function OwnBasesSection() {
   return (
     <>
       <div className="contacts-top-row">
-      <section className="admin-field-card fit-content">
+      <section className="admin-field-card fit-content own-bases-card">
         <h2>Миксовать</h2>
         <div className="own-bases-mix">
           <span className="muted">Свои</span>
@@ -154,11 +236,13 @@ function OwnBasesSection() {
         <p className="muted">0 — звонки только по вашим базам, 100 — только по общим.</p>
         {error && <p className="error-text">{error}</p>}
       </section>
-      <UploadSection onUploaded={load} title="Загрузить свою базу" />
+      <UploadSection onUploaded={load} title="Загрузить свою базу" className="own-bases-card">
+        <DepositThreshold />
+      </UploadSection>
       </div>
 
       <div className="contacts-top-row">
-      <section className="admin-field-card">
+      <section className="admin-field-card own-bases-card">
         <h2>Мои базы</h2>
         {batches.length === 0 ? (
           <p className="muted">Своих баз пока нет. Загруженная база выдаётся только вам.</p>
@@ -1040,7 +1124,7 @@ export function ContactsPage() {
           ) : (
             <>
               <OwnBasesSection />
-              <p className="muted">Звонки выдаются по кнопке «Звонить!» на странице трубок.</p>
+              <p className="own-bases-card">Звонки выдаются по кнопке «Звонить!» на странице трубок.</p>
             </>
           )}
         </>
