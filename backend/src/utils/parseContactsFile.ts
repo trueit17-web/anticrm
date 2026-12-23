@@ -1,6 +1,7 @@
 import path from "path";
 import ExcelJS from "exceljs";
 import { normalizeJsDateString } from "./normalizeDate";
+import { splitPhones } from "./splitPhones";
 import { parse as parseCsv } from "csv-parse/sync";
 
 export interface ParsedContact {
@@ -47,19 +48,27 @@ function rowsToContacts(rows: string[][]): ParsedContact[] {
 
   const contacts: ParsedContact[] = [];
   for (const row of dataRows) {
-    const phone = (row[phoneIdx] ?? "").toString().trim();
+    // Several numbers in the main cell: the first is the main one, the rest
+    // join the additional numbers.
+    const [phone, ...morePhones] = splitPhones((row[phoneIdx] ?? "").toString());
     if (!phone) continue;
     const fullNameRaw = nameIdx >= 0 ? (row[nameIdx] ?? "").toString().trim() : "";
 
     const extraParts: string[] = [];
+    const extraPhones = [...morePhones];
     for (let i = 0; i < row.length; i++) {
       if (i === phoneIdx || i === nameIdx) continue;
       const value = normalizeJsDateString((row[i] ?? "").toString().trim());
       if (!value) continue;
       const rawLabel = headerRow?.[i]?.toString().trim();
       const label = rawLabel ? canonicalLabel(rawLabel) : "";
+      if (label === "Дополнительные номера") {
+        extraPhones.push(...splitPhones(value));
+        continue;
+      }
       extraParts.push(label ? `${label}: ${value}` : value);
     }
+    if (extraPhones.length > 0) extraParts.push(`Дополнительные номера: ${[...new Set(extraPhones)].join(", ")}`);
 
     const contact: ParsedContact = { phone };
     if (fullNameRaw) contact.fullName = fullNameRaw;
@@ -153,11 +162,10 @@ function txtRecordToContact(fields: TxtField[]): ParsedContact | null {
     } else if (TXT_BIRTH_DATE_LABELS.includes(labelLower)) {
       extraParts.push(`Дата рождения: ${normalizeJsDateString(f.value)}`);
     } else if (TXT_MAIN_PHONE_LABELS.includes(labelLower)) {
-      const phone = stripPhoneAnnotation(f.value);
-      if (phone) phoneEntries.push({ value: phone, isMain: true });
+      const phones = splitPhones(stripPhoneAnnotation(f.value));
+      phones.forEach((value, i) => phoneEntries.push({ value, isMain: i === 0 }));
     } else if (TXT_EXTRA_PHONE_LABELS.includes(labelLower)) {
-      const phone = stripPhoneAnnotation(f.value);
-      if (phone) phoneEntries.push({ value: phone, isMain: false });
+      for (const value of splitPhones(stripPhoneAnnotation(f.value))) phoneEntries.push({ value, isMain: false });
     } else {
       extraParts.push(`${canonicalLabel(f.label)}: ${normalizeJsDateString(f.value)}`);
     }

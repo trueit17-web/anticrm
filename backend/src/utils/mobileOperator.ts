@@ -1,5 +1,6 @@
 // Copy of frontend/src/lib/mobileOperator.ts — change both.
 import { normalizePhone } from "./normalizePhone";
+import { splitPhones } from "./splitPhones";
 // Best-effort lookup of a Russian mobile carrier from a phone number's DEF-code
 // (the 3 digits after +7/8). This is NOT authoritative: numbers get ported
 // between operators (MNP), and this table only covers common ranges for the
@@ -73,6 +74,47 @@ function contactNumbers(phone: string, extraInfo: string | null | undefined): st
     }
   }
   return numbers;
+}
+
+// For contacts stored before numbers were split apart: a main field holding
+// several numbers keeps the first, the rest join "Дополнительные номера", and
+// additional numbers written through spaces or ";" become separate. null =
+// nothing to separate.
+export function separatePhones(
+  phone: string,
+  extraInfo: string | null | undefined
+): { phone: string; extraInfo: string | null } | null {
+  const [main, ...more] = splitPhones(phone);
+  if (!main) return null;
+  let changed = more.length > 0;
+
+  const rest: string[] = [];
+  const extras = [...more];
+  let inExtras = false;
+  for (const part of (extraInfo ?? "").split(";").map((p) => p.trim())) {
+    if (!part) continue;
+    const sep = part.indexOf(":");
+    if (sep !== -1 && EXTRA_PHONE_LABELS.includes(part.slice(0, sep).trim().toLowerCase())) {
+      const written = part.slice(sep + 1).split(",").map((n) => n.trim()).filter(Boolean);
+      const numbers = written.flatMap(splitPhones);
+      if (numbers.length > written.length) changed = true;
+      extras.push(...numbers);
+      inExtras = true;
+    } else if (inExtras && sep === -1 && /^[+\d\s()-]+$/.test(part) && part.replace(/\D/g, "").length >= 10) {
+      // A ";" inside the column left the next number without a label.
+      extras.push(...splitPhones(part));
+      changed = true;
+    } else {
+      rest.push(part);
+      inExtras = false;
+    }
+  }
+  if (!changed) return null;
+
+  const mainPhone = normalizePhone(main);
+  const unique = [...new Set(extras.map(normalizePhone))].filter((n) => n !== mainPhone);
+  if (unique.length) rest.push(`Дополнительные номера: ${unique.join(", ")}`);
+  return { phone: mainPhone, extraInfo: rest.length ? rest.join("; ") : null };
 }
 
 // Numbers of this carrier, and of these +7 codes, are removed from the bases,

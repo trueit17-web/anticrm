@@ -19,6 +19,7 @@ import {
   hasRemovedNumber,
   REMOVED_CODES,
   REMOVED_OPERATOR,
+  separatePhones,
   stripRemovedOperator,
 } from "../../utils/mobileOperator";
 import { isExcludedRegion } from "../../utils/addressRegion";
@@ -546,6 +547,32 @@ export async function getPreferredOperator(userId: number, db: Prisma.Transactio
 
 export async function setPreferredOperator(userId: number, operator: string | null) {
   await prisma.user.update({ where: { id: userId }, data: { preferredOperator: operator } });
+}
+
+// Separates numbers written together in contacts still waiting in a queue.
+export async function separateQueuedPhones(only: Prisma.ContactWhereInput = {}) {
+  let separated = 0;
+  let after = 0;
+  for (;;) {
+    const rows = await prisma.contact.findMany({
+      where: { AND: [only, { id: { gt: after }, status: ContactStatus.NEW }] },
+      select: { id: true, phone: true, extraInfo: true },
+      orderBy: { id: "asc" },
+      take: 2000,
+    });
+    if (rows.length === 0) break;
+    after = rows[rows.length - 1].id;
+    for (const r of rows) {
+      const split = separatePhones(r.phone, r.extraInfo);
+      if (!split) continue;
+      const { count } = await prisma.contact.updateMany({
+        where: { id: r.id, status: ContactStatus.NEW },
+        data: { ...split, operators: contactOperators(split.phone, split.extraInfo) },
+      });
+      separated += count;
+    }
+  }
+  if (separated) console.log(`Separated phone numbers in ${separated} queued contacts`);
 }
 
 // Removes the excluded carrier and codes from contacts still waiting in a queue: deletes
