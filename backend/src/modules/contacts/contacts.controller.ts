@@ -19,6 +19,7 @@ import {
   postponeContact,
   searchOwnContacts,
   findContactHolders,
+  listActiveCalls,
   setCallWindowsEnabled,
   getPreferredOperator,
   setPreferredOperator,
@@ -534,6 +535,12 @@ export async function findContactHoldersHandler(req: Request, res: Response) {
   const query = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
   if (branchId === null || query.length < 3) return res.json({ contacts: [] });
   res.json({ contacts: await findContactHolders(branchId, query) });
+}
+
+export async function activeCallsHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  const all = branchId === null && req.user!.role === Role.SUPERADMIN;
+  res.json({ calls: branchId !== null || all ? await listActiveCalls(branchId) : [], now: new Date() });
 }
 
 const regionWeightSchema = z.object({ region: z.string().min(1).max(200), weight: z.number().int().min(0).max(100) });

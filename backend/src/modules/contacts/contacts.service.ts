@@ -490,6 +490,44 @@ export async function findContactHolders(branchId: number, query: string) {
   }));
 }
 
+// Admins: the contacts out with the branch's staff right now — handed out, not
+// resolved and not put aside. Latest first. null = every branch (a superadmin
+// who hasn't picked one).
+export async function listActiveCalls(branchId: number | null) {
+  const contacts = await prisma.contact.findMany({
+    where: {
+      ...(branchId === null ? {} : { branchId }),
+      status: ContactStatus.IN_PROGRESS,
+      postponedAt: null,
+      claimedById: { not: null },
+      claimedAt: { not: null },
+    },
+    select: {
+      id: true,
+      fullName: true,
+      phone: true,
+      claimedAt: true,
+      claimedById: true,
+      branch: { select: { name: true } },
+      batch: { select: { fileName: true, ownerId: true } },
+    },
+    orderBy: { claimedAt: "desc" },
+    take: 200,
+  });
+  const users = await prisma.user.findMany({
+    where: { id: { in: contacts.map((c) => c.claimedById!) } },
+    select: { id: true, fullName: true },
+  });
+  const names = new Map(users.map((u) => [u.id, u.fullName]));
+  return contacts.map(({ batch, branch, claimedById, ...c }) => ({
+    ...c,
+    branchName: branch.name,
+    manager: names.get(claimedById!) ?? "удалённый пользователь",
+    fileName: batch.fileName,
+    ownBase: batch.ownerId !== null,
+  }));
+}
+
 export function listMine(branchId: number, userId: number) {
   return prisma.contact.findMany({
     where: {

@@ -18,6 +18,7 @@ import {
   setRegionWeightHandler,
   resetRegionWeightsHandler,
   findContactHoldersHandler,
+  activeCallsHandler,
   setCallWindowsHandler,
   getMyDepositHandler,
   setMyDepositHandler,
@@ -182,6 +183,7 @@ contactsRouter.get(
   requireRole(Role.ADMIN, Role.SUPERADMIN),
   asyncHandler(findContactHoldersHandler)
 );
+contactsRouter.get("/active-calls", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(activeCallsHandler));
 contactsRouter.get("/region-weights", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(listRegionWeightsHandler));
 contactsRouter.patch("/region-weights", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(setRegionWeightHandler));
 contactsRouter.delete("/region-weights", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(resetRegionWeightsHandler));

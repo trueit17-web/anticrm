@@ -4,6 +4,7 @@ import { useAuth } from "../auth/AuthContext";
 import { api, ApiError, getActiveBranchId } from "../api/client";
 import { Branch, Contact, ContactBatch, RegionSummaryGroup, SocialFundOffice } from "../types";
 import { parseExtraInfo } from "../lib/contactExtraInfo";
+import { LiveCalls } from "../components/LiveCalls";
 import { ContactFinder } from "../components/ContactFinder";
 import { formatMoney } from "../lib/money";
 import { BranchSwitcher } from "../components/BranchSwitcher";
@@ -985,10 +986,11 @@ function SocialFundOfficesSection({ count, loading, error, onChanged }: {
 // Page
 // ---------------------------------------------------------------------------
 
-type ContactsTab = "bases" | "regions" | "lookup";
+type ContactsTab = "bases" | "live" | "regions" | "lookup";
 
 const CONTACTS_TABS: [ContactsTab, string][] = [
   ["bases", "Базы"],
+  ["live", "Сейчас звонят"],
   ["regions", "Частота регионов"],
   ["lookup", "Поиск и СФР"],
 ];
@@ -1125,6 +1127,7 @@ export function ContactsPage() {
                   />
                 </>
               )}
+              {tab === "live" && <LiveCalls />}
               {tab === "regions" && (
                 <div className="contacts-regions">
                   <RegionWeights />
