@@ -58,7 +58,7 @@ function UploadSection({ onUploaded, title = "Загрузить базу", clas
       if (s.duplicatesInFile > 0) skipped.push(`дубликатов в файле — ${s.duplicatesInFile}`);
       if (s.alreadyInBranch > 0) skipped.push(`уже в базе — ${s.alreadyInBranch}`);
       if (s.excludedRegion > 0) skipped.push(`Крым, Донецк, Харьков — ${s.excludedRegion}`);
-      if (s.excludedOperator > 0) skipped.push(`есть номер Билайн или только +7910 — ${s.excludedOperator}`);
+      if (s.excludedOperator > 0) skipped.push(`Билайн (по номеру или полю «Оператор») или только +7910 — ${s.excludedOperator}`);
       if (skipped.length > 0) msg += ` Пропущено: ${skipped.join(", ")}.`;
       setResult(msg);
       setFile(null);

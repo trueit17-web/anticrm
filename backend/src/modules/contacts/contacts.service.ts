@@ -20,6 +20,7 @@ import {
   hasRemovedNumber,
   REMOVED_CODES,
   REMOVED_OPERATOR,
+  REMOVED_OPERATOR_NAMES,
   separatePhones,
   stripRemovedOperator,
 } from "../../utils/mobileOperator";
@@ -663,7 +664,19 @@ export async function removeOperatorContacts(only: Prisma.ContactWhereInput = {}
   let after = 0;
   for (;;) {
     const rows = await prisma.contact.findMany({
-      where: { AND: [only, { id: { gt: after }, status: ContactStatus.NEW, operators: { hasSome: operators } }] },
+      where: {
+        AND: [
+          only,
+          {
+            id: { gt: after },
+            status: ContactStatus.NEW,
+            OR: [
+              { operators: { hasSome: operators } },
+              ...REMOVED_OPERATOR_NAMES.map((name) => ({ extraInfo: { contains: name, mode: "insensitive" as const } })),
+            ],
+          },
+        ],
+      },
       select: { id: true, batchId: true, phone: true, extraInfo: true },
       orderBy: { id: "asc" },
       take: 2000,

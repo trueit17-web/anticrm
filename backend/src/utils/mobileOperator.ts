@@ -131,17 +131,32 @@ const isRemoved = (phone: string) => {
   return detectMobileOperator(phone) === REMOVED_OPERATOR || (digits.length >= 10 && REMOVED_CODES.includes(digits.slice(-10, -7)));
 };
 
+// How the removed carrier is written in a base's own «Оператор» column.
+export const REMOVED_OPERATOR_NAMES = ["билайн", "beeline", "вымпел"];
+
+// Whether the file itself names that carrier — a ported number keeps its old code.
+function namesRemovedOperator(extraInfo: string | null | undefined): boolean {
+  return (extraInfo ?? "").split(";").some((part) => {
+    const sep = part.indexOf(":");
+    if (sep === -1 || !part.slice(0, sep).toLowerCase().includes("оператор")) return false;
+    const value = part.slice(sep + 1).toLowerCase();
+    return REMOVED_OPERATOR_NAMES.some((name) => value.includes(name));
+  });
+}
+
 export function hasRemovedNumber(phone: string, extraInfo: string | null | undefined): boolean {
-  return contactNumbers(phone, extraInfo).some(isRemoved);
+  return contactNumbers(phone, extraInfo).some(isRemoved) || namesRemovedOperator(extraInfo);
 }
 
 // The contact without its removed numbers. null = the whole contact goes: any of
-// its numbers is on the removed carrier, or it has nothing but removed codes.
+// its numbers is on the removed carrier, its «Оператор» field names it, or it
+// has nothing but removed codes.
 // A main number with a removed code gives way to another of its numbers.
 export function stripRemovedOperator(
   phone: string,
   extraInfo: string | null | undefined
 ): { phone: string; extraInfo: string | null } | null {
+  if (namesRemovedOperator(extraInfo)) return null;
   if (contactNumbers(phone, extraInfo).some((n) => detectMobileOperator(n) === REMOVED_OPERATOR)) return null;
   let main = isRemoved(phone) ? null : phone;
   const parts = (extraInfo ?? "").split(";").map((part) => {
