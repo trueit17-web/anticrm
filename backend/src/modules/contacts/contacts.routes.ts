@@ -25,6 +25,7 @@ import {
   setMyMixHandler,
   listMyBatchesHandler,
   deleteMyBatchHandler,
+  setMyBatchActiveHandler,
   getMyOperatorHandler,
   setMyOperatorHandler,
   setSkipNoLocationHandler,
@@ -85,6 +86,7 @@ contactsRouter.get("/my-deposit", asyncHandler(getMyDepositHandler));
 contactsRouter.patch("/my-deposit", asyncHandler(setMyDepositHandler));
 // A manager's own bases.
 contactsRouter.get("/my-batches", asyncHandler(listMyBatchesHandler));
+contactsRouter.patch("/my-batches/:id/active", asyncHandler(setMyBatchActiveHandler));
 contactsRouter.delete("/my-batches/:id", asyncHandler(deleteMyBatchHandler));
 
 // Uploading a client base — admin only; one shared queue per branch, fed by

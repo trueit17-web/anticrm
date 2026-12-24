@@ -1665,6 +1665,10 @@ body.col-resizing .col-resizer {
   max-width: 420px;
 }
 
+.own-base-off td:not(:first-child):not(:last-child) {
+  opacity: 0.55;
+}
+
 /* ============================================================
    Прозвон page: scrollable bases, ИНН-grouped queue, СФР editor
    ============================================================ */

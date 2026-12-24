@@ -198,6 +198,17 @@ function OwnBasesSection() {
     });
   }
 
+  async function handleToggle(b: ContactBatch, active: boolean) {
+    setError(null);
+    setBatches((prev) => prev.map((x) => (x.id === b.id ? { ...x, isActive: active } : x)));
+    try {
+      await api.patch(`/contacts/my-batches/${b.id}/active`, { active });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Не удалось сохранить");
+      load();
+    }
+  }
+
   async function handleDelete(b: ContactBatch) {
     if (!window.confirm(`Удалить базу «${b.fileName}»? Невыданные номера будут удалены.`)) return;
     setError(null);
@@ -234,7 +245,6 @@ function OwnBasesSection() {
           <span className="muted">{mixLabel(mix)}</span>
         </div>
         <p className="muted">0 — звонки только по вашим базам, 100 — только по общим.</p>
-        {error && <p className="error-text">{error}</p>}
       </section>
       <UploadSection onUploaded={load} title="Загрузить свою базу" className="own-bases-card">
         <DepositThreshold />
@@ -244,12 +254,14 @@ function OwnBasesSection() {
       <div className="contacts-top-row">
       <section className="admin-field-card own-bases-card">
         <h2>Мои базы</h2>
+        {error && <p className="error-text">{error}</p>}
         {batches.length === 0 ? (
           <p className="muted">Своих баз пока нет. Загруженная база выдаётся только вам.</p>
         ) : (
           <table className="appeals-table table-auto">
             <thead>
               <tr>
+                <th>В прозвоне</th>
                 <th>Файл</th>
                 <th>Загружена</th>
                 <th>Всего</th>
@@ -259,7 +271,19 @@ function OwnBasesSection() {
             </thead>
             <tbody>
               {batches.map((b) => (
-                <tr key={b.id}>
+                <tr key={b.id} className={b.isActive ? undefined : "own-base-off"}>
+                  <td>
+                    {b.archivedAt ? (
+                      "в архиве"
+                    ) : (
+                      <input
+                        type="checkbox"
+                        checked={b.isActive}
+                        aria-label={`Выдавать в прозвон базу «${b.fileName}»`}
+                        onChange={(e) => handleToggle(b, e.target.checked)}
+                      />
+                    )}
+                  </td>
                   <td>{b.fileName}</td>
                   <td>{formatDateTime(b.createdAt)}</td>
                   <td>{b.totalCount}</td>

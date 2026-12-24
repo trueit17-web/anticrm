@@ -203,6 +203,20 @@ export async function listMyBatchesHandler(req: Request, res: Response) {
   res.json({ batches: await listBatches(branchId, req.user!.id) });
 }
 
+// A manager takes one of their own bases off the call queue, or back into it.
+export async function setMyBatchActiveHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
+  const parsed = activeSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
+  const result = await setBatchActive(Number(req.params.id), branchId, parsed.data.active, req.user!.id);
+  if (!result.ok) {
+    if (result.error === "archived") return res.status(409).json({ error: "База в архиве — включить её нельзя" });
+    return res.status(404).json({ error: "База не найдена" });
+  }
+  res.status(204).send();
+}
+
 export async function deleteMyBatchHandler(req: Request, res: Response) {
   const branchId = await resolveBranchId(req);
   if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });

@@ -397,8 +397,13 @@ export async function listAssignableUsers(branchIds: number[]) {
 export type SetBatchActiveResult = { ok: true } | { ok: false; error: "not_found" | "archived" };
 
 // Several bases can be active at once — each is switched on/off on its own.
-export async function setBatchActive(id: number, branchId: number, active: boolean): Promise<SetBatchActiveResult> {
-  const batch = await prisma.contactBatch.findFirst({ where: { id, branchId, ownerId: null }, select: { id: true, archivedAt: true } });
+export async function setBatchActive(
+  id: number,
+  branchId: number,
+  active: boolean,
+  ownerId: number | null = null
+): Promise<SetBatchActiveResult> {
+  const batch = await prisma.contactBatch.findFirst({ where: { id, branchId, ownerId }, select: { id: true, archivedAt: true } });
   if (!batch) return { ok: false, error: "not_found" };
   if (batch.archivedAt && active) return { ok: false, error: "archived" };
   await prisma.contactBatch.update({ where: { id }, data: { isActive: active } });
