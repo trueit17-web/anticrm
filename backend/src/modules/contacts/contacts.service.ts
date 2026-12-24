@@ -921,6 +921,49 @@ export async function setOutcome(
   });
 }
 
+// Moscow has had no clock changes since 2014, so a fixed offset holds.
+const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// The latest 00:00 by Moscow time that has already passed.
+export function lastMidnight(now = Date.now()): Date {
+  return new Date(Math.floor((now + MSK_OFFSET_MS) / DAY_MS) * DAY_MS - MSK_OFFSET_MS);
+}
+
+// At midnight the contacts handed out and left without a result go back to
+// their base's queue. Callbacks and «Отложить» ones are the manager's own
+// decision and stay. Also run at start-up, for a midnight the server slept through.
+export async function releaseUnresolvedContacts(before = lastMidnight(), only: Prisma.ContactWhereInput = {}) {
+  const where: Prisma.ContactWhereInput = {
+    AND: [only, { status: ContactStatus.IN_PROGRESS, postponedAt: null, OR: [{ claimedAt: { lt: before } }, { claimedAt: null }] }],
+  };
+  const batches = await prisma.contactBatch.findMany({
+    where: { contacts: { some: where } },
+    select: { id: true, branchId: true, archivedAt: true },
+  });
+  let released = 0;
+  for (const batch of batches) {
+    await prisma.$transaction(async (tx) => {
+      await lockBatch(tx, batch.id);
+      const inBatch: Prisma.ContactWhereInput = { AND: [where, { batchId: batch.id }] };
+      // Out of an archived base nobody will call it — don't keep it.
+      if (batch.archivedAt) {
+        const { count } = await tx.contact.deleteMany({ where: inBatch });
+        await tx.contactBatch.update({ where: { id: batch.id }, data: { totalCount: { decrement: count } } });
+        released += count;
+        return;
+      }
+      const { count } = await tx.contact.updateMany({
+        where: inBatch,
+        data: { status: ContactStatus.NEW, branchId: batch.branchId, claimedById: null, claimedClient: null, claimedAt: null },
+      });
+      released += count;
+    });
+  }
+  if (released) console.log(`Midnight release: ${released} unresolved contacts returned to the queue`);
+  return released;
+}
+
 // Returns a contact the caller has claimed back to the shared queue —
 // clears the claim so someone else can pick it up. The alternative to
 // resolving it via setOutcome/convertToAppeal, for when the manager decides
