@@ -40,12 +40,13 @@ const yesNo = (v: boolean) => (v ? "Да" : "Нет");
 async function batchState(id: number): Promise<{ label: string; state: Snapshot } | null> {
   const batch = await prisma.contactBatch.findUnique({ where: { id } });
   if (!batch) return null;
+  const owner = batch.ownerId === null ? null : await prisma.user.findUnique({ where: { id: batch.ownerId }, select: { fullName: true } });
   const [branches, users] = await Promise.all([
     prisma.branch.findMany({ where: { id: { in: batch.branchIds } }, select: { name: true }, orderBy: { name: "asc" } }),
     prisma.user.findMany({ where: { id: { in: batch.userIds } }, select: { fullName: true }, orderBy: { fullName: "asc" } }),
   ]);
   return {
-    label: batch.ownerId === null ? batch.fileName : `${batch.fileName} (личная)`,
+    label: batch.ownerId === null ? batch.fileName : `${batch.fileName} (личная: ${owner?.fullName ?? "удалённый пользователь"})`,
     state: {
       active: yesNo(batch.isActive),
       archived: yesNo(!!batch.archivedAt),

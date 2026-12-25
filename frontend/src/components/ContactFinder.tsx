@@ -65,9 +65,13 @@ export function ContactFinder({ onDeleted }: { onDeleted: () => void }) {
   }, [query]);
 
   return (
-    <section className="admin-field-card">
-      <h2>Поиск контакта по всем базам</h2>
-      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Номер или ФИО (от 3 знаков)" />
+    <div className="contact-finder-box">
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Поиск контакта по всем базам: номер или ФИО"
+        aria-label="Поиск контакта по всем базам"
+      />
       {error && <p className="error-text">{error}</p>}
       {contacts?.length === 0 && <p className="muted">Ничего не найдено.</p>}
       {contacts?.length === 50 && <p className="muted">Показаны первые 50 — уточните запрос.</p>}
@@ -115,6 +119,6 @@ export function ContactFinder({ onDeleted }: { onDeleted: () => void }) {
           ))}
         </ul>
       )}
-    </section>
+    </div>
   );
 }

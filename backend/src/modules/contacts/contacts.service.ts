@@ -152,7 +152,7 @@ export async function createBatch(
 }
 
 // ownerId null = the shared bases the admins manage; a user id = that manager's own.
-export async function listBatches(branchId: number, ownerId: number | null = null) {
+export async function listBatches(branchId: number, ownerId: number | null | Prisma.IntNullableFilter = null) {
   const batches = await prisma.contactBatch.findMany({
     where: { branchId, ownerId },
     include: batchInclude,
@@ -370,6 +370,27 @@ export async function setBatchUsers(
 }
 
 // Staff who can call in any of these branches (home branch or granted access).
+// The branch's managers an admin can give a personal base to.
+export async function listBranchManagers(branchId: number) {
+  return prisma.user.findMany({
+    where: { active: true, role: Role.MANAGER, OR: [{ branchId }, { branchAccess: { some: { branchId } } }] },
+    select: { id: true, fullName: true, sharedMix: true },
+    orderBy: { fullName: "asc" },
+  });
+}
+
+// Personal bases an admin uploaded for managers. The ones managers uploaded
+// themselves stay private.
+export async function listGivenBatches(branchId: number) {
+  const batches = (await listBatches(branchId, { not: null })).filter((b) => b.uploadedById !== b.ownerId);
+  const owners = await prisma.user.findMany({
+    where: { id: { in: batches.map((b) => b.ownerId!) } },
+    select: { id: true, fullName: true },
+  });
+  const names = new Map(owners.map((u) => [u.id, u.fullName]));
+  return batches.map((b) => ({ ...b, ownerName: names.get(b.ownerId!) ?? "удалённый пользователь" }));
+}
+
 export async function listAssignableUsers(branchIds: number[]) {
   const users = await prisma.user.findMany({
     where: {

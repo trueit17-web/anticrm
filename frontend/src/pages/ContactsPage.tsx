@@ -2,7 +2,7 @@ import { ChangeEvent, Fragment, FormEvent, useCallback, useEffect, useMemo, useR
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { api, ApiError, getActiveBranchId } from "../api/client";
-import { Branch, Contact, ContactBatch, RegionSummaryGroup, SocialFundOffice } from "../types";
+import { Branch, Contact, ContactBatch, RegionSummaryGroup } from "../types";
 import { parseExtraInfo } from "../lib/contactExtraInfo";
 import { LiveCalls } from "../components/LiveCalls";
 import { ContactFinder } from "../components/ContactFinder";
@@ -22,8 +22,10 @@ function formatDateTime(iso: string): string {
 // Upload
 // ---------------------------------------------------------------------------
 
-function UploadSection({ onUploaded, title = "Загрузить базу", className = "", children }: {
+function UploadSection({ onUploaded, title = "Загрузить базу", className = "", children, ownerId }: {
   onUploaded: () => void;
+  // Admins: upload as this manager's personal base.
+  ownerId?: number;
   title?: string;
   className?: string;
   children?: ReactNode;
@@ -48,6 +50,7 @@ function UploadSection({ onUploaded, title = "Загрузить базу", clas
     try {
       const formData = new FormData();
       formData.append("file", file);
+      if (ownerId !== undefined) formData.append("ownerId", String(ownerId));
       const res = await api.upload<{
         batch: ContactBatch | null;
         summary: { parsed: number; added: number; duplicatesInFile: number; alreadyInBranch: number; excludedRegion: number; excludedOperator: number };
@@ -420,7 +423,7 @@ function BatchesSection({ batches, branches, loading, error, onDeleted }: {
       {loading && <p className="muted">Загрузка...</p>}
       {error && <p className="error-text">{error}</p>}
       {!loading && !error && activeBatches.length === 0 && <p className="muted">Баз пока нет.</p>}
-      {!loading && !error && activeBatches.length > 1 && (
+      <div className="batch-toolbar">
         <input
           className="batch-filter"
           value={filter}
@@ -428,7 +431,8 @@ function BatchesSection({ batches, branches, loading, error, onDeleted }: {
           placeholder="Найти базу по названию"
           aria-label="Найти базу по названию"
         />
-      )}
+        <ContactFinder onDeleted={onDeleted} />
+      </div>
       {!loading &&
         !error &&
         activeBatches.length > 0 &&
@@ -773,254 +777,115 @@ function RegionSummarySection({ reloadKey, onToggled }: { reloadKey: unknown; on
 // ---------------------------------------------------------------------------
 // СФР offices — summary card + editor modal
 // ---------------------------------------------------------------------------
+// Personal bases an admin uploads for a manager
+// ---------------------------------------------------------------------------
 
-function SfrRow({ office, onChanged }: { office: SocialFundOffice; onChanged: () => void }) {
-  const [city, setCity] = useState(office.city);
-  const [address, setAddress] = useState(office.address);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [confirmDel, setConfirmDel] = useState(false);
-  const dirty = city !== office.city || address !== office.address;
+type GivenBatch = ContactBatch & { ownerName: string };
 
-  async function save() {
-    if (!city.trim() || !address.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.patch(`/contacts/social-fund-offices/${office.id}`, { city: city.trim(), address: address.trim() });
-      onChanged();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Не удалось сохранить");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function del() {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.delete(`/contacts/social-fund-offices/${office.id}`);
-      onChanged();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Не удалось удалить");
-      setBusy(false);
-    }
-  }
-
-  return (
-    <tr>
-      <td>
-        <input value={city} onChange={(e) => setCity(e.target.value)} disabled={busy} />
-      </td>
-      <td>
-        <input value={address} onChange={(e) => setAddress(e.target.value)} disabled={busy} />
-      </td>
-      <td className="sfr-row-actions">
-        <button className="btn-save" onClick={save} disabled={busy || !dirty} title="Сохранить" aria-label="Сохранить">
-          <IconCheck width={14} height={14} />
-        </button>
-        {confirmDel ? (
-          <>
-            <button className="secondary" onClick={del} disabled={busy}>
-              Да
-            </button>
-            <button className="secondary" onClick={() => setConfirmDel(false)} disabled={busy}>
-              Нет
-            </button>
-          </>
-        ) : (
-          <button className="delete-x" onClick={() => setConfirmDel(true)} title="Удалить" aria-label="Удалить">
-            <IconTrash width={13} height={13} />
-          </button>
-        )}
-        {error && <span className="error-text">{error}</span>}
-      </td>
-    </tr>
-  );
-}
-
-function SfrEditorModal({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
-  const [search, setSearch] = useState("");
-  const [offices, setOffices] = useState<SocialFundOffice[]>([]);
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(true);
+function ManagerBasesSection() {
+  const [managers, setManagers] = useState<{ id: number; fullName: string; sharedMix: number }[]>([]);
+  const [managerId, setManagerId] = useState("");
+  const [batches, setBatches] = useState<GivenBatch[]>([]);
+  const [confirmingId, setConfirmingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [newCity, setNewCity] = useState("");
-  const [newAddress, setNewAddress] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [addError, setAddError] = useState<string | null>(null);
+  const fail = (err: unknown) => setError(err instanceof ApiError ? err.message : "Не удалось выполнить");
 
-  const load = useCallback((q: string) => {
-    setLoading(true);
-    setError(null);
-    api
-      .get<{ offices: SocialFundOffice[]; hasMore: boolean }>(
-        `/contacts/social-fund-offices/search?search=${encodeURIComponent(q)}`
-      )
-      .then((r) => {
-        setOffices(r.offices);
-        setHasMore(r.hasMore);
-      })
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Не удалось загрузить"))
-      .finally(() => setLoading(false));
+  function load() {
+    api.get<{ batches: GivenBatch[] }>("/contacts/personal-batches").then((res) => setBatches(res.batches)).catch(fail);
+  }
+
+  useEffect(() => {
+    api.get<{ managers: { id: number; fullName: string; sharedMix: number }[] }>("/contacts/managers").then((res) => setManagers(res.managers)).catch(fail);
+    load();
   }, []);
 
-  // Debounced search — a keystroke waits 300 ms before hitting the server.
-  useEffect(() => {
-    const t = setTimeout(() => load(search), 300);
-    return () => clearTimeout(t);
-  }, [search, load]);
-
-  function refresh() {
-    load(search);
-    onChanged();
-  }
-
-  async function handleAdd(e: FormEvent) {
-    e.preventDefault();
-    if (!newCity.trim() || !newAddress.trim()) return;
-    setAdding(true);
-    setAddError(null);
+  async function remove(id: number) {
+    setError(null);
     try {
-      await api.post("/contacts/social-fund-offices", { city: newCity.trim(), address: newAddress.trim() });
-      setNewCity("");
-      setNewAddress("");
-      refresh();
+      await api.delete(`/contacts/personal-batches/${id}`);
+      setConfirmingId(null);
+      load();
     } catch (err) {
-      setAddError(err instanceof ApiError ? err.message : "Не удалось добавить");
-    } finally {
-      setAdding(false);
+      fail(err);
     }
   }
 
+  const manager = managers.find((m) => String(m.id) === managerId);
+
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card modal-card-wide call-card" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="call-card-close" onClick={onClose} aria-label="Закрыть">
-          <IconX width={18} height={18} />
-        </button>
-        <h2>Адреса СФР по городам</h2>
-        <p className="muted">
-          Город → адрес местного соц. фонда для карточки звонка. Почтовый индекс в адресе не нужен —
-          он убирается автоматически.
+    <section className="admin-field-card contacts-bases own-bases-card">
+      <h2>Личная база для менеджера</h2>
+      <p className="muted">База появится у менеджера в его личных базах и будет выдаваться только ему.</p>
+      <label className="manager-base-pick">
+        Менеджер
+        <select value={managerId} onChange={(e) => setManagerId(e.target.value)}>
+          <option value="">— выберите —</option>
+          {managers.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.fullName}
+            </option>
+          ))}
+        </select>
+      </label>
+      {managers.length === 0 && <p className="muted">В выбранном филиале нет менеджеров (или не выбран филиал).</p>}
+      {manager && manager.sharedMix >= 100 && (
+        <p className="error-text">
+          У менеджера «Миксовать» сейчас 100% общих баз — номера из личной базы не выдаются, пока он не сдвинет ползунок в сторону «Свои».
         </p>
-
-        <form className="inline-form" onSubmit={handleAdd}>
-          <input placeholder="Город" value={newCity} onChange={(e) => setNewCity(e.target.value)} />
-          <input placeholder="Адрес СФР" value={newAddress} onChange={(e) => setNewAddress(e.target.value)} />
-          <button type="submit" className="btn-save" disabled={adding}>
-            <IconCheck width={15} height={15} />
-            {adding ? "..." : "Добавить"}
-          </button>
-        </form>
-        {addError && <p className="error-text">{addError}</p>}
-
-        <input
-          className="sfr-search"
-          placeholder="Поиск по городу или адресу…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-
-        {loading && <p className="muted">Загрузка…</p>}
-        {error && <p className="error-text">{error}</p>}
-        {!loading && !error && offices.length === 0 && <p className="empty-state">Ничего не найдено.</p>}
-        {!loading && !error && offices.length > 0 && (
-          <div className="table-scroll sfr-table-scroll">
-            <table className="appeals-table table-auto">
-              <thead>
-                <tr>
-                  <th>Город</th>
-                  <th>Адрес</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {offices.map((o) => (
-                  <SfrRow key={o.id} office={o} onChanged={refresh} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {hasMore && (
-          <p className="muted">Показаны первые 100 — уточните поиск, чтобы найти остальные.</p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function SocialFundOfficesSection({ count, loading, error, onChanged }: {
-  count: number | null;
-  loading: boolean;
-  error: string | null;
-  onChanged: () => void;
-}) {
-  const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const importInputRef = useRef<HTMLInputElement>(null);
-  const [importing, setImporting] = useState(false);
-  const [importMsg, setImportMsg] = useState<string | null>(null);
-
-  async function handleImport(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setImporting(true);
-    setImportMsg(null);
-    setDownloadError(null);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const r = await api.upload<{ added: number; updated: number; skipped: number }>(
-        "/contacts/social-fund-offices/import",
-        formData
-      );
-      setImportMsg(`Добавлено ${r.added}, обновлено ${r.updated}, пропущено ${r.skipped}.`);
-      onChanged();
-    } catch (err) {
-      setDownloadError(err instanceof ApiError ? err.message : "Не удалось загрузить CSV");
-    } finally {
-      setImporting(false);
-    }
-  }
-
-  async function handleDownload() {
-    setDownloading(true);
-    setDownloadError(null);
-    try {
-      await api.download("/contacts/social-fund-offices/export", "sfr_offices.csv");
-    } catch (err) {
-      setDownloadError(err instanceof ApiError ? err.message : "Не удалось скачать");
-    } finally {
-      setDownloading(false);
-    }
-  }
-
-  return (
-    <section className="admin-field-card fit-content">
-      <h2>Города — адреса СФР{!loading && !error ? ` (${count ?? 0})` : ""}</h2>
-      {loading && <p className="muted">Загрузка...</p>}
+      )}
+      {manager && <UploadSection key={manager.id} title={`Файл для: ${manager.fullName}`} ownerId={manager.id} onUploaded={load} />}
       {error && <p className="error-text">{error}</p>}
-      <div className="inline-form">
-        <button type="button" onClick={() => setEditing(true)}>
-          Редактировать таблицу
-        </button>
-        <button type="button" className="secondary" onClick={handleDownload} disabled={downloading}>
-          {downloading ? "Скачивание..." : "Скачать CSV"}
-        </button>
-        <button type="button" className="secondary" disabled={importing} onClick={() => importInputRef.current?.click()}>
-          {importing ? "Загрузка..." : "Загрузить CSV"}
-        </button>
-        <input ref={importInputRef} type="file" accept=".csv" hidden onChange={handleImport} />
+
+      <div className="batch-group">
+        <h3>Загруженные менеджерам ({batches.filter((b) => !b.archivedAt).length})</h3>
+        <ul className="batch-rows">
+          {batches
+            .filter((b) => !b.archivedAt)
+            .map((b) => (
+              <li key={b.id} className={`batch-row${b.isActive ? " batch-row-active" : ""}`}>
+                <div className="batch-row-head">
+                  <div className="batch-row-name">
+                    <strong>{b.fileName}</strong>
+                    <span className="muted">
+                      {b.ownerName} · {b.totalCount} шт. · {formatDateTime(b.createdAt)} · {b.isActive ? "в прозвоне" : "выключена менеджером"}
+                    </span>
+                  </div>
+                  <dl className="batch-numbers">
+                    {(
+                      [
+                        ["В очереди", b.counts.NEW ?? 0],
+                        ["Передал", b.counts.REACHED ?? 0],
+                        ["Недозвон", b.counts.NOT_REACHED ?? 0],
+                      ] as const
+                    ).map(([label, value]) => (
+                      <div key={label}>
+                        <dt className="muted">{label}</dt>
+                        <dd>{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="batch-row-actions">
+                    <button type="button" className="delete-x" title="Удалить базу" aria-label="Удалить базу" onClick={() => setConfirmingId(b.id)}>
+                      <IconTrash width={13} height={13} />
+                    </button>
+                  </div>
+                </div>
+                {confirmingId === b.id && (
+                  <div className="batch-row-confirm">
+                    <span>Удалить базу «{b.fileName}» у менеджера {b.ownerName}? Уже обработанные контакты останутся в статистике.</span>
+                    <button type="button" className="btn-cancel" onClick={() => remove(b.id)}>
+                      Да, удалить
+                    </button>
+                    <button type="button" className="secondary" onClick={() => setConfirmingId(null)}>
+                      Отмена
+                    </button>
+                  </div>
+                )}
+              </li>
+            ))}
+        </ul>
       </div>
-      {importMsg && <p className="muted">{importMsg}</p>}
-      {downloadError && <p className="error-text">{downloadError}</p>}
-      {editing && <SfrEditorModal onClose={() => setEditing(false)} onChanged={onChanged} />}
     </section>
   );
 }
@@ -1029,13 +894,13 @@ function SocialFundOfficesSection({ count, loading, error, onChanged }: {
 // Page
 // ---------------------------------------------------------------------------
 
-type ContactsTab = "bases" | "live" | "regions" | "lookup";
+type ContactsTab = "bases" | "personal" | "live" | "regions";
 
 const CONTACTS_TABS: [ContactsTab, string][] = [
   ["bases", "Базы"],
+  ["personal", "Личные базы"],
   ["live", "Сейчас звонят"],
   ["regions", "Частота регионов"],
-  ["lookup", "Поиск и СФР"],
 ];
 
 export function ContactsPage() {
@@ -1053,12 +918,8 @@ export function ContactsPage() {
   const [batchesError, setBatchesError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<ContactsTab>(
-    () => (sessionStorage.getItem("contactsTab") as ContactsTab | null) ?? "bases"
+    () => CONTACTS_TABS.find(([id]) => id === sessionStorage.getItem("contactsTab"))?.[0] ?? "bases"
   );
-
-  const [officesCount, setOfficesCount] = useState<number | null>(null);
-  const [officesLoading, setOfficesLoading] = useState(isAdmin);
-  const [officesError, setOfficesError] = useState<string | null>(null);
 
   function loadBatches() {
     if (!isAdmin) return;
@@ -1070,20 +931,8 @@ export function ContactsPage() {
       .finally(() => setBatchesLoading(false));
   }
 
-  function loadOffices() {
-    if (!isAdmin) return;
-    setOfficesLoading(true);
-    setOfficesError(null);
-    api
-      .get<{ count: number }>("/contacts/social-fund-offices/count")
-      .then((res) => setOfficesCount(res.count))
-      .catch((err) => setOfficesError(err instanceof ApiError ? err.message : "Не удалось загрузить"))
-      .finally(() => setOfficesLoading(false));
-  }
-
   useEffect(() => {
     loadBatches();
-    loadOffices();
     api
       .get<{ branches: Branch[] }>("/branches/mine")
       .then((res) => {
@@ -1170,25 +1019,13 @@ export function ContactsPage() {
                   />
                 </>
               )}
+              {tab === "personal" && <ManagerBasesSection />}
               {tab === "live" && <LiveCalls />}
               {tab === "regions" && (
                 <div className="contacts-regions">
                   <RegionWeights />
                   <RegionSummarySection reloadKey={batches} onToggled={loadBatches} />
                 </div>
-              )}
-              {tab === "lookup" && (
-                <>
-                  <ContactFinder onDeleted={loadBatches} />
-                  <div className="contacts-top-row">
-                    <SocialFundOfficesSection
-                      count={officesCount}
-                      loading={officesLoading}
-                      error={officesError}
-                      onChanged={loadOffices}
-                    />
-                  </div>
-                </>
               )}
             </>
           ) : (

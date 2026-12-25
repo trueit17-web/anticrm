@@ -38,6 +38,8 @@ import {
   getContactStatsForRange,
   getOwnContact,
   listBatches,
+  listBranchManagers,
+  listGivenBatches,
   listMine,
   listQueue,
   releaseContact,
@@ -87,8 +89,15 @@ export async function uploadBatchHandler(req: Request, res: Response) {
     return res.status(400).json({ error: "В файле не найдено ни одного номера телефона" });
   }
 
-  // A manager's upload is their own base, served to them alone.
-  const ownerId = req.user!.role === Role.MANAGER ? req.user!.id : null;
+  // A manager's upload is their own base, served to them alone. An admin may
+  // upload one for a manager by naming them in ownerId.
+  let ownerId = req.user!.role === Role.MANAGER ? req.user!.id : null;
+  if (ownerId === null && req.body?.ownerId) {
+    const requested = Number(req.body.ownerId);
+    const managers = await listBranchManagers(branchId);
+    if (!managers.some((m) => m.id === requested)) return res.status(400).json({ error: "Менеджер не найден в этом филиале" });
+    ownerId = requested;
+  }
   const result = await createBatch(branchId, req.user!.id, fileName, rows, ownerId);
   if (result.batch) await auditUpload({ userId: req.user!.id, branchId }, result.batch.id, result.added);
   // batch is null when every number was a duplicate — still a success (201),
@@ -113,6 +122,27 @@ export async function listBatchesHandler(req: Request, res: Response) {
   }
   const batches = await listBatches(branchId);
   res.json({ batches });
+}
+
+export async function listBranchManagersHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  res.json({ managers: branchId === null ? [] : await listBranchManagers(branchId) });
+}
+
+export async function listGivenBatchesHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  res.json({ batches: branchId === null ? [] : await listGivenBatches(branchId) });
+}
+
+export async function deleteGivenBatchHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
+  const id = Number(req.params.id);
+  const batch = (await listGivenBatches(branchId)).find((b) => b.id === id);
+  if (!batch) return res.status(404).json({ error: "База не найдена" });
+  const result = await auditBatch({ userId: req.user!.id, branchId }, id, () => deleteBatch(id, branchId, batch.ownerId));
+  if (!result.ok) return res.status(404).json({ error: "База не найдена" });
+  res.json({ archived: result.archived, removed: result.removed });
 }
 
 export async function deleteBatchHandler(req: Request, res: Response) {

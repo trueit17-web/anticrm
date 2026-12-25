@@ -19,6 +19,9 @@ import {
   resetRegionWeightsHandler,
   findContactHoldersHandler,
   deleteContactHandler,
+  listBranchManagersHandler,
+  listGivenBatchesHandler,
+  deleteGivenBatchHandler,
   activeCallsHandler,
   setCallWindowsHandler,
   getMyDepositHandler,
@@ -90,6 +93,11 @@ contactsRouter.patch("/my-deposit", asyncHandler(setMyDepositHandler));
 contactsRouter.get("/my-batches", asyncHandler(listMyBatchesHandler));
 contactsRouter.patch("/my-batches/:id/active", asyncHandler(setMyBatchActiveHandler));
 contactsRouter.delete("/my-batches/:id", asyncHandler(deleteMyBatchHandler));
+
+// Personal bases admins upload for managers.
+contactsRouter.get("/managers", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(listBranchManagersHandler));
+contactsRouter.get("/personal-batches", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(listGivenBatchesHandler));
+contactsRouter.delete("/personal-batches/:id", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(deleteGivenBatchHandler));
 
 // Uploading a client base — admin only; one shared queue per branch, fed by
 // the branch's active batch (see contacts.service.ts's visibleQueueWhere).

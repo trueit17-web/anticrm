@@ -4132,14 +4132,54 @@ body:has(.call-overlay) .page-header-bar {
 .contacts-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 16px;
+  padding: 6px;
+  width: fit-content;
+  max-width: 100%;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+}
+
+/* The module's sections: big, solid and dark-on-light so they don't fade into the backdrop. */
+.contacts-tabs button {
+  padding: 12px 26px;
+  font-size: 1.08em;
+  font-weight: 700;
+  border: 1px solid transparent;
+  border-radius: 10px;
+}
+
+.contacts-tabs button.secondary {
+  background: var(--surface-soft);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.contacts-tabs button.secondary:hover:not(:disabled) {
+  background: #fff;
+  color: var(--text);
+  border-color: var(--primary);
+}
+
+.contacts-tabs button[aria-selected="true"] {
+  background: var(--primary);
+  color: #201705;
+  box-shadow: 0 4px 14px rgba(207, 154, 68, 0.55);
 }
 
 
 
 /* «Загруженные базы»: one compact row per base, access settings unfolded on demand. */
-.batch-filter { max-width: 360px; margin-bottom: 12px; }
+/* Base name search on the left, contact search (with its results) on the right. */
+.batch-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.batch-filter { flex: 0 1 320px; }
+.contact-finder-box { flex: 0 1 560px; min-width: 260px; }
+.contact-finder-box input { width: 100%; }
+.contact-finder-box li { border: 1px solid var(--border); }
+.manager-base-pick { display: flex; flex-direction: column; gap: 4px; max-width: 360px; font-weight: 600; }
 .batch-group h3 { color: var(--text); margin: 12px 0 6px; }
 .batch-rows { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .batch-row {
@@ -4161,7 +4201,7 @@ body:has(.call-overlay) .page-header-bar {
 .batch-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .batch-row-actions button:not(.delete-x) { min-height: 0; padding: 6px 12px; font-size: 0.9em; }
 /* The same width for «Включить» and «Выключить», so the buttons line up. */
-.batch-row-actions button:first-child { min-width: 104px; }
+.batch-row-actions button:first-child:not(.delete-x) { min-width: 104px; }
 .batch-row-actions .delete-x { width: 30px; height: 30px; min-height: 0; }
 .batch-row-confirm,
 .batch-access {
