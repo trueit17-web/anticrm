@@ -1,3 +1,5 @@
+import { HolidayWreath } from "./HolidayWreath";
+import { isNewYearSeason } from "../lib/season";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError, fileUrl } from "../api/client";
@@ -413,13 +415,17 @@ export function EmployeeAvatarButton({
       >
         <span className="week-leader-ring">
           <EmployeeAvatar className="week-leader-avatar" fullName={fullName} avatarUrl={avatarUrl} />
-          {isPodiumRank(rank) && (
-            <Wreath
-              rank={rank}
-              base={WREATH_COLORS[rank].base}
-              highlight={WREATH_COLORS[rank].highlight}
-              shadow={WREATH_COLORS[rank].shadow}
-            />
+          {isNewYearSeason() ? (
+            <HolidayWreath rank={rank} colors={isPodiumRank(rank) ? WREATH_COLORS[rank] : undefined} />
+          ) : (
+            isPodiumRank(rank) && (
+              <Wreath
+                rank={rank}
+                base={WREATH_COLORS[rank].base}
+                highlight={WREATH_COLORS[rank].highlight}
+                shadow={WREATH_COLORS[rank].shadow}
+              />
+            )
           )}
           <span className="week-leader-rank">{rank}</span>
         </span>
