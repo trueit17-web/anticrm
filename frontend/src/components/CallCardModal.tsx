@@ -95,8 +95,8 @@ export function CallCardModal({
   // Further offices in the same town / district, and how the match was made.
   const [sfrOthers, setSfrOthers] = useState<string[]>([]);
   const [sfrBy, setSfrBy] = useState<"city" | "district" | "2gis" | null>(null);
-  // Distance to the office, when 2GIS picked it.
-  const [sfrKm, setSfrKm] = useState<number | null>(null);
+  // Distances, when 2GIS picked the offices.
+  const [sfrNearest, setSfrNearest] = useState<{ address: string; km: number }[]>([]);
   const [cleanedAddress, setCleanedAddress] = useState<string | null>(null);
   const [sfrLoading, setSfrLoading] = useState(false);
 
@@ -147,7 +147,7 @@ export function CallCardModal({
         address: string | null;
         others?: string[];
         by?: "city" | "district" | "2gis";
-        km?: number;
+        nearest?: { address: string; km: number }[];
       }>(
         `/contacts/social-fund-offices/lookup?address=${encodeURIComponent(address)}${regionParam}${cellParam}`,
         { signal: controller.signal }
@@ -157,7 +157,7 @@ export function CallCardModal({
         setSfrAddress(res.address);
         setSfrOthers(res.others ?? []);
         setSfrBy(res.by ?? null);
-        setSfrKm(res.km ?? null);
+        setSfrNearest(res.nearest ?? []);
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
@@ -187,7 +187,7 @@ export function CallCardModal({
     setSfrAddress(null);
     setSfrOthers([]);
     setSfrBy(null);
-    setSfrKm(null);
+    setSfrNearest([]);
     setSfrLoading(false);
     setCleanedAddress(null);
     setShowCallback(false);
@@ -484,7 +484,7 @@ export function CallCardModal({
                                 <CopyButton text={sfrAddress} label="Скопировать адрес СФР" />
                                 <span className="muted">
                                   {sfrBy === "2gis"
-                                    ? ` (2ГИС) — ${sfrKm?.toLocaleString("ru-RU")} км`
+                                    ? ` (2ГИС) — ${sfrNearest[0]?.km.toLocaleString("ru-RU")} км`
                                     : sfrBy === "city"
                                       ? ""
                                       : sfrBy === "district"
@@ -492,6 +492,16 @@ export function CallCardModal({
                                         : " (областное)"}
                                 </span>
                               </>
+                            )}
+                            {!sfrLoading && sfrNearest.length > 1 && (
+                              <details className="call-card-other-addresses">
+                                <summary>Следующие по расстоянию: {sfrNearest.length - 1}</summary>
+                                {sfrNearest.slice(1).map((o) => (
+                                  <div key={o.address}>
+                                    {o.address} (2ГИС) — {o.km.toLocaleString("ru-RU")} км
+                                  </div>
+                                ))}
+                              </details>
                             )}
                             {!sfrLoading && sfrOthers.length > 0 && (
                               <details className="call-card-other-addresses">

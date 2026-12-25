@@ -92,8 +92,9 @@ async function findOfficeByCity(city: string) {
 }
 
 const PARALLEL = 8;
+const NEAREST_SHOWN = 3;
 
-// The office of the client's region closest to their address, by straight line.
+// The offices of the client's region closest to their address, by straight line.
 // null = can't be done properly, so the town/district match is used instead.
 export async function nearestByDistance(address: string, key: string, regionHint?: string) {
   const found = address ? sfrInRegion(address, regionHint) : null;
@@ -111,10 +112,11 @@ export async function nearestByDistance(address: string, key: string, regionHint
     points.forEach((point, j) => point && placed.push({ address: chunk[j].address, point }));
   }
   if (placed.length === 0) return null;
-  const [first] = placed
+  return placed
     .map((o) => ({ address: o.address, km: distanceKm(client, o.point) }))
-    .sort((a, b) => a.km - b.km);
-  return { address: first.address, km: Math.round(first.km * 10) / 10 };
+    .sort((a, b) => a.km - b.km)
+    .slice(0, NEAREST_SHOWN)
+    .map((o) => ({ address: o.address, km: Math.round(o.km * 10) / 10 }));
 }
 
 // `city` is null when no city could be parsed out of the address at all;
@@ -134,12 +136,12 @@ export async function lookupSocialFundAddress(
   address: string | null;
   others?: string[];
   by?: "city" | "district" | "2gis";
-  // With "2gis": how far that office is.
-  km?: number;
+  // With "2gis": the closest offices with their distances, nearest first.
+  nearest?: { address: string; km: number }[];
 }> {
   if (twogisKey) {
     const byDistance = await nearestByDistance(rawAddress, twogisKey, regionHint);
-    if (byDistance) return { city: null, address: byDistance.address, by: "2gis", km: byDistance.km };
+    if (byDistance) return { city: null, address: byDistance[0].address, by: "2gis", nearest: byDistance };
   }
 
   const nearest = findNearestSfr(rawAddress, regionHint, cell);
