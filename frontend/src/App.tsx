@@ -8,6 +8,7 @@ import { AdminPage } from "./pages/AdminPage";
 import { ContactsPage } from "./pages/ContactsPage";
 import { ChangelogPage } from "./pages/ChangelogPage";
 import { GlobalCallbackReminder } from "./components/pet/GlobalCallbackReminder";
+import { NewYearTree } from "./components/NewYearTree";
 
 export function App() {
   return (
@@ -57,6 +58,7 @@ export function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <GlobalCallbackReminder />
+      <NewYearTree />
     </AuthProvider>
   );
 }
