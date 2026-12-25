@@ -495,7 +495,7 @@ export function CallCardModal({
                             )}
                             {!sfrLoading && sfrNearest.length > 1 && (
                               <details className="call-card-other-addresses">
-                                <summary>Следующие по расстоянию: {sfrNearest.length - 1}</summary>
+                                <summary>Другие отделения: {sfrNearest.length - 1}</summary>
                                 {sfrNearest.slice(1).map((o) => (
                                   <div key={o.address}>
                                     {o.address} (2ГИС) — {o.km.toLocaleString("ru-RU")} км
