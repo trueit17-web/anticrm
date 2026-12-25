@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { MouseEvent, useState } from "react";
 import { IconCheck, IconCopy } from "./icons";
 
 export function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
 
-  async function copy() {
+  async function copy(e: MouseEvent<HTMLButtonElement>) {
+    // The window the button is in: the browser refuses the clipboard of an
+    // unfocused one, and the call card may be in its own window.
+    const view = e.currentTarget.ownerDocument.defaultView ?? window;
     try {
-      await navigator.clipboard.writeText(text);
+      await view.navigator.clipboard.writeText(text);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {

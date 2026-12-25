@@ -91,10 +91,9 @@ async function findOfficeByCity(city: string) {
   return prisma.socialFundOffice.findFirst({ where: { city: { equals: city, mode: "insensitive" } } });
 }
 
-const NEAREST_SHOWN = 3;
 const PARALLEL = 8;
 
-// The offices of the client's region closest to their address, by straight line.
+// The office of the client's region closest to their address, by straight line.
 // null = can't be done properly, so the town/district match is used instead.
 export async function nearestByDistance(address: string, key: string, regionHint?: string) {
   const found = address ? sfrInRegion(address, regionHint) : null;
@@ -112,10 +111,10 @@ export async function nearestByDistance(address: string, key: string, regionHint
     points.forEach((point, j) => point && placed.push({ address: chunk[j].address, point }));
   }
   if (placed.length === 0) return null;
-  return placed
-    .map((o) => ({ address: o.address, km: Math.round(distanceKm(client, o.point) * 10) / 10 }))
-    .sort((a, b) => a.km - b.km)
-    .slice(0, NEAREST_SHOWN);
+  const [first] = placed
+    .map((o) => ({ address: o.address, km: distanceKm(client, o.point) }))
+    .sort((a, b) => a.km - b.km);
+  return { address: first.address, km: Math.round(first.km * 10) / 10 };
 }
 
 // `city` is null when no city could be parsed out of the address at all;
@@ -135,12 +134,12 @@ export async function lookupSocialFundAddress(
   address: string | null;
   others?: string[];
   by?: "city" | "district" | "2gis";
-  // With "2gis": every office found with its distance, nearest first.
-  nearest?: { address: string; km: number }[];
+  // With "2gis": how far that office is.
+  km?: number;
 }> {
   if (twogisKey) {
     const byDistance = await nearestByDistance(rawAddress, twogisKey, regionHint);
-    if (byDistance) return { city: null, address: byDistance[0].address, by: "2gis", nearest: byDistance };
+    if (byDistance) return { city: null, address: byDistance.address, by: "2gis", km: byDistance.km };
   }
 
   const nearest = findNearestSfr(rawAddress, regionHint, cell);

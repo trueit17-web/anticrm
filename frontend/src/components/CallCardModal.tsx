@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, ApiError } from "../api/client";
 import { Contact, ContactStatus } from "../types";
 import { detectMobileOperator } from "../lib/mobileOperator";
@@ -8,6 +9,7 @@ import { formatMoney } from "../lib/money";
 import { formatName } from "../lib/formatName";
 import { normalizeAddress } from "../lib/formatAddress";
 import { IconPhone, IconX } from "./icons";
+import { canDetach, openDetachedWindow } from "../lib/detachedWindow";
 import { CopyButton } from "./CopyButton";
 import { POSTPONED_EVENT } from "./PostponedContacts";
 
@@ -49,6 +51,26 @@ export function CallCardModal({
   const [callbackCustom, setCallbackCustom] = useState("");
   const [resumed, setResumed] = useState(false);
   const [minimized, setMinimized] = useState(false);
+  // «Открепить»: the card lives in an always-on-top window while this is set.
+  const [floating, setFloating] = useState<Window | null>(null);
+  const floatingRef = useRef<Window | null>(null);
+  // Leaving the card (or the page it's on) takes the window with it.
+  useEffect(() => () => floatingRef.current?.close(), []);
+
+  async function detach() {
+    try {
+      // Closing the window by its own ✕ puts the card back on the page.
+      const win = await openDetachedWindow(() => {
+        floatingRef.current = null;
+        setFloating(null);
+        setMinimized(false);
+      });
+      floatingRef.current = win;
+      setFloating(win);
+    } catch {
+      setError("Не удалось открепить окно");
+    }
+  }
   // Which tel: link was actually tapped — defaults to the main number, but
   // switches if the manager calls one of the "Доп. номера" links instead.
   const [calledPhone, setCalledPhone] = useState<string | null>(null);
@@ -62,8 +84,8 @@ export function CallCardModal({
   // Further offices in the same town / district, and how the match was made.
   const [sfrOthers, setSfrOthers] = useState<string[]>([]);
   const [sfrBy, setSfrBy] = useState<"city" | "district" | "2gis" | null>(null);
-  // Distances, when 2GIS picked the offices.
-  const [sfrNearest, setSfrNearest] = useState<{ address: string; km: number }[]>([]);
+  // Distance to the office, when 2GIS picked it.
+  const [sfrKm, setSfrKm] = useState<number | null>(null);
   const [cleanedAddress, setCleanedAddress] = useState<string | null>(null);
   const [sfrLoading, setSfrLoading] = useState(false);
 
@@ -114,7 +136,7 @@ export function CallCardModal({
         address: string | null;
         others?: string[];
         by?: "city" | "district" | "2gis";
-        nearest?: { address: string; km: number }[];
+        km?: number;
       }>(
         `/contacts/social-fund-offices/lookup?address=${encodeURIComponent(address)}${regionParam}${cellParam}`,
         { signal: controller.signal }
@@ -124,7 +146,7 @@ export function CallCardModal({
         setSfrAddress(res.address);
         setSfrOthers(res.others ?? []);
         setSfrBy(res.by ?? null);
-        setSfrNearest(res.nearest ?? []);
+        setSfrKm(res.km ?? null);
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
@@ -154,7 +176,7 @@ export function CallCardModal({
     setSfrAddress(null);
     setSfrOthers([]);
     setSfrBy(null);
-    setSfrNearest([]);
+    setSfrKm(null);
     setSfrLoading(false);
     setCleanedAddress(null);
     setShowCallback(false);
@@ -325,7 +347,7 @@ export function CallCardModal({
   const mainPhone = contact?.phone ?? "";
   const otherPhones = info.extraPhones.filter((p) => p !== mainPhone);
 
-  if (minimized) {
+  if (minimized && !floating) {
     return (
       <button type="button" className="call-card-tab" onClick={() => setMinimized(false)}>
         <IconPhone width={16} height={16} />
@@ -344,9 +366,13 @@ export function CallCardModal({
     ? [contact.fullName ? formatName(contact.fullName) : "Без имени", showBirthDateSeparately ? birthDate : null].filter(Boolean).join(" ")
     : "Звонок";
 
-  return (
-    <div className="modal-overlay call-overlay" onClick={() => setMinimized(true)}>
+  const card = (
       <div className="modal-card call-card" onClick={(e) => e.stopPropagation()}>
+        {canDetach() && (
+          <button type="button" className="secondary call-card-detach" onClick={() => (floating ? floating.close() : detach())}>
+            {floating ? "Вернуть в CRM" : "Открепить"}
+          </button>
+        )}
         <button
           type="button"
           className="call-card-close"
@@ -441,7 +467,7 @@ export function CallCardModal({
                                 <CopyButton text={sfrAddress} label="Скопировать адрес СФР" />
                                 <span className="muted">
                                   {sfrBy === "2gis"
-                                    ? ` (2ГИС) — ${sfrNearest[0]?.km.toLocaleString("ru-RU")} км`
+                                    ? ` (2ГИС) — ${sfrKm?.toLocaleString("ru-RU")} км`
                                     : sfrBy === "city"
                                       ? ""
                                       : sfrBy === "district"
@@ -449,16 +475,6 @@ export function CallCardModal({
                                         : " (областное)"}
                                 </span>
                               </>
-                            )}
-                            {!sfrLoading && sfrNearest.length > 1 && (
-                              <details className="call-card-other-addresses">
-                                <summary>Следующие по расстоянию: {sfrNearest.length - 1}</summary>
-                                {sfrNearest.slice(1).map((o) => (
-                                  <div key={o.address}>
-                                    {o.address} (2ГИС) — {o.km.toLocaleString("ru-RU")} км
-                                  </div>
-                                ))}
-                              </details>
                             )}
                             {!sfrLoading && sfrOthers.length > 0 && (
                               <details className="call-card-other-addresses">
@@ -620,6 +636,13 @@ export function CallCardModal({
           </>
         )}
       </div>
+  );
+
+  if (floating) return createPortal(card, floating.document.body);
+
+  return (
+    <div className="modal-overlay call-overlay" onClick={() => setMinimized(true)}>
+      {card}
     </div>
   );
 }
