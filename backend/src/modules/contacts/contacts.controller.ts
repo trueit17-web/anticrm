@@ -39,7 +39,7 @@ import {
   getOwnContact,
   listBatches,
   listBranchManagers,
-  listGivenBatches,
+  listPersonalBatches,
   listMine,
   listQueue,
   releaseContact,
@@ -129,16 +129,58 @@ export async function listBranchManagersHandler(req: Request, res: Response) {
   res.json({ managers: branchId === null ? [] : await listBranchManagers(branchId) });
 }
 
-export async function listGivenBatchesHandler(req: Request, res: Response) {
+export async function listPersonalBatchesHandler(req: Request, res: Response) {
   const branchId = await resolveBranchId(req);
-  res.json({ batches: branchId === null ? [] : await listGivenBatches(branchId) });
+  res.json({ batches: branchId === null ? [] : await listPersonalBatches(branchId) });
+}
+
+// An admin switches a manager's personal base on or off.
+export async function setPersonalBatchActiveHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
+  const parsed = activeSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
+  const id = Number(req.params.id);
+  const batch = (await listPersonalBatches(branchId)).find((b) => b.id === id);
+  if (!batch) return res.status(404).json({ error: "База не найдена" });
+  const result = await auditBatch({ userId: req.user!.id, branchId }, id, () =>
+    setBatchActive(id, branchId, parsed.data.active, batch.ownerId)
+  );
+  if (!result.ok) {
+    if (result.error === "archived") return res.status(409).json({ error: "База в архиве — включить её нельзя" });
+    return res.status(404).json({ error: "База не найдена" });
+  }
+  res.status(204).send();
+}
+
+// An admin changes a manager's «Миксовать» slider and/or deposit threshold.
+export async function setManagerSettingsHandler(req: Request, res: Response) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
+  const parsed = managerSettingsSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Проверьте значения" });
+  const managerId = Number(req.params.id);
+  if (!(await listBranchManagers(branchId)).some((m) => m.id === managerId)) {
+    return res.status(404).json({ error: "Менеджер не найден в этом филиале" });
+  }
+  const { mix, deposit } = parsed.data;
+  await auditPersonal(
+    { userId: req.user!.id, branchId },
+    async () => {
+      if (mix !== undefined) await setSharedMix(managerId, mix);
+      if (deposit) await setDepositThreshold(managerId, deposit.kind, deposit.min);
+    },
+    managerId
+  );
+  res.status(204).send();
 }
 
 export async function deleteGivenBatchHandler(req: Request, res: Response) {
   const branchId = await resolveBranchId(req);
   if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
   const id = Number(req.params.id);
-  const batch = (await listGivenBatches(branchId)).find((b) => b.id === id);
+  // Only the ones an admin uploaded: a manager's own upload is theirs to delete.
+  const batch = (await listPersonalBatches(branchId)).find((b) => b.id === id && b.uploadedById !== b.ownerId);
   if (!batch) return res.status(404).json({ error: "База не найдена" });
   const result = await auditBatch({ userId: req.user!.id, branchId }, id, () => deleteBatch(id, branchId, batch.ownerId));
   if (!result.ok) return res.status(404).json({ error: "База не найдена" });
@@ -234,6 +276,8 @@ export async function setMyDepositHandler(req: Request, res: Response) {
 }
 
 const mixSchema = z.object({ mix: z.number().int().min(0).max(100) });
+
+const managerSettingsSchema = z.object({ mix: mixSchema.shape.mix.optional(), deposit: depositSchema.optional() });
 
 export async function getMyMixHandler(req: Request, res: Response) {
   res.json({ mix: await getSharedMix(req.user!.id) });

@@ -780,25 +780,128 @@ function RegionSummarySection({ reloadKey, onToggled }: { reloadKey: unknown; on
 // Personal bases an admin uploads for a manager
 // ---------------------------------------------------------------------------
 
-type GivenBatch = ContactBatch & { ownerName: string };
+type PersonalBatch = ContactBatch & { ownerId: number; ownerName: string };
+type Manager = { id: number; fullName: string; sharedMix: number; depositKind: string | null; depositMin: number | null };
+
+// One manager's «Звонить!» settings, changed by an admin.
+function ManagerSettings({ manager, onSaved }: { manager: Manager; onSaved: () => void }) {
+  const [mix, setMix] = useState(manager.sharedMix);
+  const [kind, setKind] = useState(manager.depositKind ?? "");
+  const [min, setMin] = useState(manager.depositMin ? manager.depositMin.toLocaleString("ru-RU") : "");
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(change: { mix: number } | { deposit: { kind: string | null; min: number } }) {
+    setStatus(null);
+    setError(null);
+    try {
+      await api.patch(`/contacts/managers/${manager.id}/settings`, change);
+      setStatus("Сохранено. Действует со следующего звонка.");
+      onSaved();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Не удалось сохранить");
+    }
+  }
+
+  // Only a real move is saved, so a stray key press doesn't write anything.
+  function saveMix(value: number) {
+    if (value !== manager.sharedMix) save({ mix: value });
+  }
+
+  function saveDeposit(e: FormEvent) {
+    e.preventDefault();
+    const value = Number(min.replace(/\s/g, "").replace(",", ".") || 0);
+    if (!Number.isFinite(value) || value < 0) {
+      setStatus(null);
+      setError("Укажите сумму числом");
+      return;
+    }
+    save({ deposit: { kind: kind || null, min: value } });
+  }
+
+  return (
+    <div className="manager-settings">
+      <h4>Миксовать</h4>
+      <div className="own-bases-mix">
+        <span className="muted">Свои</span>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={mix}
+          aria-label={`Миксовать: ${manager.fullName}`}
+          onChange={(e) => setMix(Number(e.target.value))}
+          onPointerUp={(e) => saveMix(Number(e.currentTarget.value))}
+          onKeyUp={(e) => saveMix(Number(e.currentTarget.value))}
+        />
+        <span className="muted">Общие</span>
+        <strong>{mix}</strong>
+        <span className="muted">{mixLabel(mix)}</span>
+      </div>
+      <h4>Уровень депозитов для звонков</h4>
+      <form className="inline-form" onSubmit={saveDeposit}>
+        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Вид депозита">
+          <option value="">Без порога</option>
+          {DEPOSIT_KINDS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <input
+          inputMode="numeric"
+          value={min}
+          onChange={(e) => setMin(e.target.value)}
+          placeholder="от суммы, ₽"
+          aria-label="От какой суммы"
+          disabled={!kind}
+        />
+        <button type="submit">Сохранить</button>
+      </form>
+      {status && <p className="muted">{status}</p>}
+      {error && <p className="error-text">{error}</p>}
+    </div>
+  );
+}
+
+function depositSummary(m: Manager): string {
+  const label = DEPOSIT_KINDS.find(([k]) => k === m.depositKind)?.[1];
+  return label ? `${label} от ${(m.depositMin ?? 0).toLocaleString("ru-RU")} ₽` : "без порога депозита";
+}
 
 function ManagerBasesSection() {
-  const [managers, setManagers] = useState<{ id: number; fullName: string; sharedMix: number }[]>([]);
+  const [managers, setManagers] = useState<Manager[]>([]);
   const [managerId, setManagerId] = useState("");
-  const [batches, setBatches] = useState<GivenBatch[]>([]);
+  const [batches, setBatches] = useState<PersonalBatch[]>([]);
+  const [openIds, setOpenIds] = useState<number[]>([]);
   const [confirmingId, setConfirmingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fail = (err: unknown) => setError(err instanceof ApiError ? err.message : "Не удалось выполнить");
 
+  function loadManagers() {
+    api.get<{ managers: Manager[] }>("/contacts/managers").then((res) => setManagers(res.managers)).catch(fail);
+  }
+
   function load() {
-    api.get<{ batches: GivenBatch[] }>("/contacts/personal-batches").then((res) => setBatches(res.batches)).catch(fail);
+    api.get<{ batches: PersonalBatch[] }>("/contacts/personal-batches").then((res) => setBatches(res.batches)).catch(fail);
   }
 
   useEffect(() => {
-    api.get<{ managers: { id: number; fullName: string; sharedMix: number }[] }>("/contacts/managers").then((res) => setManagers(res.managers)).catch(fail);
+    loadManagers();
     load();
   }, []);
+
+  async function toggle(b: PersonalBatch) {
+    setError(null);
+    try {
+      await api.patch(`/contacts/personal-batches/${b.id}/active`, { active: !b.isActive });
+    } catch (err) {
+      fail(err);
+    }
+    load();
+  }
 
   async function remove(id: number) {
     setError(null);
@@ -812,6 +915,67 @@ function ManagerBasesSection() {
   }
 
   const manager = managers.find((m) => String(m.id) === managerId);
+  const current = batches.filter((b) => !b.archivedAt);
+
+  // The branch's managers, then whoever else still owns a base here.
+  const owners: { id: number; fullName: string; settings: Manager | null }[] = [
+    ...managers.map((m) => ({ id: m.id, fullName: m.fullName, settings: m })),
+    ...[...new Map(current.map((b) => [b.ownerId, b.ownerName]))]
+      .filter(([id]) => !managers.some((m) => m.id === id))
+      .map(([id, fullName]) => ({ id, fullName, settings: null })),
+  ];
+
+  function renderBatch(b: PersonalBatch) {
+    const own = b.uploadedBy.id === b.ownerId;
+    return (
+      <li key={b.id} className={`batch-row${b.isActive ? " batch-row-active" : ""}`}>
+        <div className="batch-row-head">
+          <div className="batch-row-name">
+            <strong>{b.fileName}</strong>
+            <span className="muted">
+              {b.totalCount} шт. · {formatDateTime(b.createdAt)} · {own ? "загрузил сам менеджер" : "загрузил админ"} ·{" "}
+              {b.isActive ? "в прозвоне" : "выключена"}
+            </span>
+          </div>
+          <dl className="batch-numbers">
+            {(
+              [
+                ["В очереди", b.counts.NEW ?? 0],
+                ["Передал", b.counts.REACHED ?? 0],
+                ["Недозвон", b.counts.NOT_REACHED ?? 0],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label}>
+                <dt className="muted">{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="batch-row-actions">
+            <button type="button" className={b.isActive ? "secondary" : ""} onClick={() => toggle(b)}>
+              {b.isActive ? "Выключить" : "Включить"}
+            </button>
+            {!own && (
+              <button type="button" className="delete-x" title="Удалить базу" aria-label="Удалить базу" onClick={() => setConfirmingId(b.id)}>
+                <IconTrash width={13} height={13} />
+              </button>
+            )}
+          </div>
+        </div>
+        {confirmingId === b.id && (
+          <div className="batch-row-confirm">
+            <span>Удалить базу «{b.fileName}» у менеджера {b.ownerName}? Уже обработанные контакты останутся в статистике.</span>
+            <button type="button" className="btn-cancel" onClick={() => remove(b.id)}>
+              Да, удалить
+            </button>
+            <button type="button" className="secondary" onClick={() => setConfirmingId(null)}>
+              Отмена
+            </button>
+          </div>
+        )}
+      </li>
+    );
+  }
 
   return (
     <section className="admin-field-card contacts-bases own-bases-card">
@@ -831,59 +995,50 @@ function ManagerBasesSection() {
       {managers.length === 0 && <p className="muted">В выбранном филиале нет менеджеров (или не выбран филиал).</p>}
       {manager && manager.sharedMix >= 100 && (
         <p className="error-text">
-          У менеджера «Миксовать» сейчас 100% общих баз — номера из личной базы не выдаются, пока он не сдвинет ползунок в сторону «Свои».
+          У менеджера «Миксовать» сейчас 100% общих баз — номера из личной базы не выдаются. Сдвиньте его ползунок в сторону «Свои» ниже.
         </p>
       )}
       {manager && <UploadSection key={manager.id} title={`Файл для: ${manager.fullName}`} ownerId={manager.id} onUploaded={load} />}
       {error && <p className="error-text">{error}</p>}
 
       <div className="batch-group">
-        <h3>Загруженные менеджерам ({batches.filter((b) => !b.archivedAt).length})</h3>
+        <h3>Менеджеры: базы и настройки</h3>
         <ul className="batch-rows">
-          {batches
-            .filter((b) => !b.archivedAt)
-            .map((b) => (
-              <li key={b.id} className={`batch-row${b.isActive ? " batch-row-active" : ""}`}>
+          {owners.map((o) => {
+            const list = current.filter((b) => b.ownerId === o.id);
+            const open = openIds.includes(o.id);
+            const active = list.filter((b) => b.isActive).length;
+            return (
+              <li key={o.id} className={`batch-row${active > 0 ? " batch-row-active" : ""}`}>
                 <div className="batch-row-head">
                   <div className="batch-row-name">
-                    <strong>{b.fileName}</strong>
+                    <strong>{o.fullName}</strong>
                     <span className="muted">
-                      {b.ownerName} · {b.totalCount} шт. · {formatDateTime(b.createdAt)} · {b.isActive ? "в прозвоне" : "выключена менеджером"}
+                      {list.length > 0 ? `баз: ${list.length}, в прозвоне: ${active}` : "личных баз нет"}
+                      {o.settings ? ` · ${mixLabel(o.settings.sharedMix)} · ${depositSummary(o.settings)}` : " · не менеджер этого филиала"}
                     </span>
                   </div>
-                  <dl className="batch-numbers">
-                    {(
-                      [
-                        ["В очереди", b.counts.NEW ?? 0],
-                        ["Передал", b.counts.REACHED ?? 0],
-                        ["Недозвон", b.counts.NOT_REACHED ?? 0],
-                      ] as const
-                    ).map(([label, value]) => (
-                      <div key={label}>
-                        <dt className="muted">{label}</dt>
-                        <dd>{value}</dd>
-                      </div>
-                    ))}
-                  </dl>
                   <div className="batch-row-actions">
-                    <button type="button" className="delete-x" title="Удалить базу" aria-label="Удалить базу" onClick={() => setConfirmingId(b.id)}>
-                      <IconTrash width={13} height={13} />
+                    <button
+                      type="button"
+                      className="secondary"
+                      aria-expanded={open}
+                      onClick={() => setOpenIds(open ? openIds.filter((id) => id !== o.id) : [...openIds, o.id])}
+                    >
+                      {open ? "Свернуть ▴" : "Настроить ▾"}
                     </button>
                   </div>
                 </div>
-                {confirmingId === b.id && (
-                  <div className="batch-row-confirm">
-                    <span>Удалить базу «{b.fileName}» у менеджера {b.ownerName}? Уже обработанные контакты останутся в статистике.</span>
-                    <button type="button" className="btn-cancel" onClick={() => remove(b.id)}>
-                      Да, удалить
-                    </button>
-                    <button type="button" className="secondary" onClick={() => setConfirmingId(null)}>
-                      Отмена
-                    </button>
+                {open && (
+                  <div className="manager-panel">
+                    {o.settings && <ManagerSettings manager={o.settings} onSaved={loadManagers} />}
+                    <h4>Личные базы</h4>
+                    {list.length === 0 ? <p className="muted">Пока нет.</p> : <ul className="batch-rows">{list.map(renderBatch)}</ul>}
                   </div>
                 )}
               </li>
-            ))}
+            );
+          })}
         </ul>
       </div>
     </section>

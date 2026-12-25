@@ -161,11 +161,12 @@ async function personalState(userId: number) {
   };
 }
 
-export async function auditPersonal(actor: Actor, change: () => Promise<unknown>) {
-  const before = await personalState(actor.userId);
+// targetId = whose settings change: the actor's own, or a manager's set by an admin.
+export async function auditPersonal(actor: Actor, change: () => Promise<unknown>, targetId = actor.userId) {
+  const before = await personalState(targetId);
   await change();
-  const after = await personalState(actor.userId);
-  await record(actor, "personal", actor.userId, before.name, before.state, after.state, {
+  const after = await personalState(targetId);
+  await record(actor, "personal", targetId, before.name, before.state, after.state, {
     mix: "Миксовать",
     deposit: "Порог депозита",
     operator: "Операторы для прозвона",

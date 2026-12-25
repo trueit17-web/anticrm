@@ -20,7 +20,9 @@ import {
   findContactHoldersHandler,
   deleteContactHandler,
   listBranchManagersHandler,
-  listGivenBatchesHandler,
+  listPersonalBatchesHandler,
+  setPersonalBatchActiveHandler,
+  setManagerSettingsHandler,
   deleteGivenBatchHandler,
   activeCallsHandler,
   setCallWindowsHandler,
@@ -94,9 +96,11 @@ contactsRouter.get("/my-batches", asyncHandler(listMyBatchesHandler));
 contactsRouter.patch("/my-batches/:id/active", asyncHandler(setMyBatchActiveHandler));
 contactsRouter.delete("/my-batches/:id", asyncHandler(deleteMyBatchHandler));
 
-// Personal bases admins upload for managers.
+// Managers' personal bases and «Звонить!» settings, as the admins see them.
 contactsRouter.get("/managers", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(listBranchManagersHandler));
-contactsRouter.get("/personal-batches", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(listGivenBatchesHandler));
+contactsRouter.get("/personal-batches", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(listPersonalBatchesHandler));
+contactsRouter.patch("/personal-batches/:id/active", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(setPersonalBatchActiveHandler));
+contactsRouter.patch("/managers/:id/settings", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(setManagerSettingsHandler));
 contactsRouter.delete("/personal-batches/:id", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(deleteGivenBatchHandler));
 
 // Uploading a client base — admin only; one shared queue per branch, fed by

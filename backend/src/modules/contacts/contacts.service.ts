@@ -374,15 +374,14 @@ export async function setBatchUsers(
 export async function listBranchManagers(branchId: number) {
   return prisma.user.findMany({
     where: { active: true, role: Role.MANAGER, OR: [{ branchId }, { branchAccess: { some: { branchId } } }] },
-    select: { id: true, fullName: true, sharedMix: true },
+    select: { id: true, fullName: true, sharedMix: true, depositKind: true, depositMin: true },
     orderBy: { fullName: "asc" },
   });
 }
 
-// Personal bases an admin uploaded for managers. The ones managers uploaded
-// themselves stay private.
-export async function listGivenBatches(branchId: number) {
-  const batches = (await listBatches(branchId, { not: null })).filter((b) => b.uploadedById !== b.ownerId);
+// Every personal base of the branch: uploaded by an admin or by the manager.
+export async function listPersonalBatches(branchId: number) {
+  const batches = await listBatches(branchId, { not: null });
   const owners = await prisma.user.findMany({
     where: { id: { in: batches.map((b) => b.ownerId!) } },
     select: { id: true, fullName: true },
