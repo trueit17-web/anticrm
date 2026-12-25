@@ -303,8 +303,8 @@ model User {
   // interface — set from the toggle on the Statistics page header. Affects
   // only this account; defaults to the classic UI for everyone.
   uiVersion    String   @default("old")
-  // «Прозвон»: contacts with a number of this carrier are handed out first.
-  preferredOperator String?
+  // Carriers «Звонить!» hands out to this user; empty = all.
+  callOperators String[] @default([])
   // «Прозвон», «Миксовать»: 0 = only the user's own bases are handed out, 100 =
   // only the shared ones, in between = the chance of drawing from the shared ones.
   sharedMix Int @default(100)

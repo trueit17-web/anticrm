@@ -16,8 +16,7 @@ import {
   IconTrash,
 } from "../icons";
 import { InnModule } from "../inn/InnModule";
-import { usePreferredOperator } from "../../hooks/usePreferredOperator";
-import { MOBILE_OPERATORS } from "../../lib/mobileOperator";
+import { CALL_OPERATORS, useCallOperators } from "../../hooks/useCallOperators";
 
 export type AppShellSection = "appeals" | "stats" | "contacts" | "admin";
 
@@ -53,30 +52,39 @@ export function AppShell({
   const contactsModuleEnabled = !loaded || currentBranch === null || currentBranch.contactsEnabled;
   const innModuleEnabled = !loaded || currentBranch === null || currentBranch.innEnabled;
 
-  const [operator, saveOperator] = usePreferredOperator(!!user && loaded && contactsModuleEnabled);
+  const [operators, toggleOperator] = useCallOperators(!!user && loaded && contactsModuleEnabled);
 
   if (!user) return <>{children}</>;
+
+  // In the ИНН button's place when that module is off, at the top otherwise.
+  const operatorSwitches = contactsModuleEnabled && (
+    <div
+      className={`app-rail-operators${innModuleEnabled ? " app-rail-operators-compact" : ""}`}
+      role="group"
+      aria-label="Операторы для прозвона"
+    >
+      {CALL_OPERATORS.map(([id, label]) => {
+        const on = operators.includes(id);
+        return (
+          <button
+            key={id}
+            type="button"
+            className={`app-rail-operator${on ? " app-rail-operator-on" : ""}`}
+            aria-pressed={on}
+            title={`${label}: ${on ? "номера выдаются" : "номера не выдаются"}`}
+            onClick={() => toggleOperator(id).catch(() => window.alert("Не удалось сохранить операторов"))}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div className="app-shell">
       <nav className="app-rail">
-        {contactsModuleEnabled && (
-          <select
-            className="app-rail-operator"
-            title="Приоритетный оператор в прозвоне"
-            aria-label="Приоритетный оператор в прозвоне"
-            value={operator}
-            onChange={(e) => saveOperator(e.target.value).catch(() => window.alert("Не удалось сохранить оператора"))}
-          >
-            <option value="">Все опер.</option>
-            {/* Билайн numbers are removed from the bases, so it is not offered. */}
-            {MOBILE_OPERATORS.filter((o) => o !== "Билайн").map((o) => (
-              <option key={o} value={o}>
-                {o}
-              </option>
-            ))}
-          </select>
-        )}
+        {innModuleEnabled && operatorSwitches}
         {active === "appeals" && onCreateAppeal ? (
           <button
             type="button"
@@ -121,6 +129,7 @@ export function AppShell({
             action every operator reaches for constantly through the day, so
             it gets the middle of the rail and a bigger, unmissable button. */}
         <div className="app-rail-spacer" />
+        {!innModuleEnabled && operatorSwitches}
         {innModuleEnabled && (
           <button
             type="button"

@@ -599,13 +599,13 @@ async function nextInRotation(tx: Prisma.TransactionClient, where: Prisma.Contac
   );
 }
 
-export async function getPreferredOperator(userId: number, db: Prisma.TransactionClient = prisma) {
-  const user = await db.user.findUnique({ where: { id: userId }, select: { preferredOperator: true } });
-  return user?.preferredOperator ?? null;
+export async function getCallOperators(userId: number, db: Prisma.TransactionClient = prisma) {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { callOperators: true } });
+  return user?.callOperators ?? [];
 }
 
-export async function setPreferredOperator(userId: number, operator: string | null) {
-  await prisma.user.update({ where: { id: userId }, data: { preferredOperator: operator } });
+export async function setCallOperators(userId: number, operators: string[]) {
+  await prisma.user.update({ where: { id: userId }, data: { callOperators: operators } });
 }
 
 // Reads the deposits of contacts stored before the current rule.
@@ -708,7 +708,6 @@ export async function removeOperatorContacts(only: Prisma.ContactWhereInput = {}
   if (removed || cleaned) {
     console.log(`Excluded numbers: removed ${removed} queued contacts, dropped the number from ${cleaned}`);
   }
-  await prisma.user.updateMany({ where: { preferredOperator: REMOVED_OPERATOR }, data: { preferredOperator: null } });
 }
 
 // Fills Contact.operators for bases uploaded before the column existed.
@@ -779,24 +778,20 @@ export async function claimNext(branchId: number, userId: number, client: string
     const shared = await sharedBatchScope(tx, branchId, userId);
     const own = ownBatch(branchId, userId);
     const mix = await getSharedMix(userId, tx);
-    const preferred = await getPreferredOperator(userId, tx);
+    // Only the carriers switched on, judged by the main number; none stored = all.
+    const operators = await getCallOperators(userId, tx);
+    const onOperators = operators
+      .flatMap(codesOfOperator)
+      .map((code) => ({ phone: { startsWith: `+7${code}` } }));
     const deposit = await getDepositThreshold(userId, tx);
     const pick = async (scope: Prisma.ContactBatchWhereInput) => {
       const inQueue = visibleQueueWhere(scope, settings);
       // A contact without that deposit in its base doesn't pass a threshold.
-      const visible: Prisma.ContactWhereInput = deposit.kind
+      const withDeposit: Prisma.ContactWhereInput = deposit.kind
         ? { AND: [inQueue, { [DEPOSIT_COLUMNS[deposit.kind]]: { gte: deposit.min } }] }
         : inQueue;
-      // Contacts whose main number is on the manager's carrier first; anything
-      // else once those run out.
-      const onCarrier = preferred
-        ? codesOfOperator(preferred).map((code) => ({ phone: { startsWith: `+7${code}` } }))
-        : [];
-      return (
-        (onCarrier.length
-          ? await nextInRotation(tx, await pickRegion(tx, branchId, { AND: [visible, { OR: onCarrier }] }))
-          : null) ?? (await nextInRotation(tx, await pickRegion(tx, branchId, visible)))
-      );
+      const visible: Prisma.ContactWhereInput = onOperators.length ? { AND: [withDeposit, { OR: onOperators }] } : withDeposit;
+      return nextInRotation(tx, await pickRegion(tx, branchId, visible));
     };
     for (let attempt = 0; attempt < 5; attempt++) {
       // «Миксовать»: 100 = only the shared bases, 0 = only the own ones; in

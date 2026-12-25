@@ -21,8 +21,8 @@ import {
   findContactHolders,
   listActiveCalls,
   setCallWindowsEnabled,
-  getPreferredOperator,
-  setPreferredOperator,
+  getCallOperators,
+  setCallOperators,
   getSharedMix,
   setSharedMix,
   getDepositThreshold,
@@ -172,16 +172,19 @@ export async function setSkipNoLocationHandler(req: Request, res: Response) {
   res.status(204).send();
 }
 
-const operatorSchema = z.object({ operator: z.enum(["МТС", "МегаФон", "Tele2"]).nullable() });
+const CALL_OPERATORS = ["МТС", "МегаФон", "Tele2"] as const;
+const operatorsSchema = z.object({ operators: z.array(z.enum(CALL_OPERATORS)).min(1) });
 
-export async function getMyOperatorHandler(req: Request, res: Response) {
-  res.json({ operator: await getPreferredOperator(req.user!.id) });
+export async function getMyOperatorsHandler(req: Request, res: Response) {
+  res.json({ operators: await getCallOperators(req.user!.id) });
 }
 
-export async function setMyOperatorHandler(req: Request, res: Response) {
-  const parsed = operatorSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Неизвестный оператор" });
-  await personal(req, () => setPreferredOperator(req.user!.id, parsed.data.operator));
+export async function setMyOperatorsHandler(req: Request, res: Response) {
+  const parsed = operatorsSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Выберите хотя бы одного оператора" });
+  const chosen = CALL_OPERATORS.filter((o) => parsed.data.operators.includes(o));
+  // All of them = no filter, so numbers of other carriers come too.
+  await personal(req, () => setCallOperators(req.user!.id, chosen.length === CALL_OPERATORS.length ? [] : chosen));
   res.status(204).send();
 }
 

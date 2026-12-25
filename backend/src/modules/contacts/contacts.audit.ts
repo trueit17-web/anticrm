@@ -135,7 +135,7 @@ const DEPOSIT_NAMES: Record<string, string> = {
 async function personalState(userId: number) {
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
-    select: { fullName: true, sharedMix: true, depositKind: true, depositMin: true, preferredOperator: true },
+    select: { fullName: true, sharedMix: true, depositKind: true, depositMin: true, callOperators: true },
   });
   return {
     name: user.fullName,
@@ -144,7 +144,7 @@ async function personalState(userId: number) {
       deposit: user.depositKind
         ? `${DEPOSIT_NAMES[user.depositKind] ?? user.depositKind} от ${(user.depositMin ?? 0).toLocaleString("ru-RU")}`
         : "без порога",
-      operator: user.preferredOperator ?? "все",
+      operator: user.callOperators.join(", ") || "все",
     },
   };
 }
@@ -156,6 +156,6 @@ export async function auditPersonal(actor: Actor, change: () => Promise<unknown>
   await record(actor, "personal", actor.userId, before.name, before.state, after.state, {
     mix: "Миксовать",
     deposit: "Порог депозита",
-    operator: "Приоритетный оператор",
+    operator: "Операторы для прозвона",
   });
 }

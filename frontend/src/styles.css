@@ -4350,17 +4350,74 @@ body:has(.call-overlay) .page-header-bar {
   overflow-wrap: anywhere;
 }
 
-.app-rail .app-rail-operator {
-  width: 62px;
-  min-height: 0;
-  padding: 4px 2px;
-  margin: 0 0 12px;
+/* Carriers for «Звонить!»: on = green glow, off = struck through in red. */
+.app-rail-operators {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   flex-shrink: 0;
-  font-size: 11px;
-  font-weight: 600;
-  text-align: center;
-  border-radius: 8px;
+  padding: 8px 4px;
+  border: 1px solid rgba(238, 240, 243, 0.14);
+  border-radius: 16px;
+  background: rgba(8, 10, 14, 0.55);
+}
+
+.app-rail-operators-compact {
+  gap: 2px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+}
+
+.app-rail .app-rail-operator {
+  width: 52px;
+  min-height: 0;
+  margin: 0;
+  padding: 9px 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 700;
+  color: #9a9da5;
+  text-decoration: line-through;
+  text-decoration-color: #e5484d;
+  text-decoration-thickness: 2px;
   cursor: pointer;
+}
+
+.app-rail-operators-compact .app-rail-operator {
+  width: 50px;
+  padding: 3px 0;
+  font-size: 11px;
+}
+
+.app-rail .app-rail-operator:hover {
+  background: rgba(238, 240, 243, 0.08);
+}
+
+.app-rail .app-rail-operator-on {
+  color: #7dffa8;
+  text-decoration: none;
+  text-shadow: 0 0 6px rgba(70, 255, 130, 0.9), 0 0 14px rgba(70, 255, 130, 0.55);
+}
+
+/* The bottom bar on phones lays them out in a row. */
+@media (max-width: 720px) {
+  .app-rail-operators,
+  .app-rail-operators-compact {
+    flex-direction: row;
+    gap: 0;
+    margin: 0;
+    padding: 2px;
+  }
+
+  .app-rail .app-rail-operator {
+    width: 36px;
+    font-size: 11px;
+  }
 }
 
 /* «Открепить»: the call card in its own window */

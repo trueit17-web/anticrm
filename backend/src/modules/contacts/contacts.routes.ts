@@ -27,8 +27,8 @@ import {
   listMyBatchesHandler,
   deleteMyBatchHandler,
   setMyBatchActiveHandler,
-  getMyOperatorHandler,
-  setMyOperatorHandler,
+  getMyOperatorsHandler,
+  setMyOperatorsHandler,
   setSkipNoLocationHandler,
   claimContactHandler,
   cleanAddressHandler,
@@ -75,9 +75,9 @@ contactsRouter.use(
   })
 );
 
-// Each user's own priority carrier for «Звонить!».
-contactsRouter.get("/my-operator", asyncHandler(getMyOperatorHandler));
-contactsRouter.patch("/my-operator", asyncHandler(setMyOperatorHandler));
+// The carriers each user has switched on for «Звонить!».
+contactsRouter.get("/my-operators", asyncHandler(getMyOperatorsHandler));
+contactsRouter.patch("/my-operators", asyncHandler(setMyOperatorsHandler));
 
 // «Миксовать»: how often «Звонить!» draws from the shared bases rather than the user's own.
 contactsRouter.get("/my-mix", asyncHandler(getMyMixHandler));
