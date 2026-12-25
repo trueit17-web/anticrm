@@ -10,6 +10,7 @@ const BRANCH_FIELD_LABELS: Record<string, string> = {
   innEnabled: "Модуль «ИНН»",
   dadataApiKey: "Ключ dadata",
   dadataSecretKey: "Секретный ключ dadata",
+  twogisApiKey: "Ключ 2ГИС",
 };
 
 // dadataApiKey is a secret — never select it into anything returned to a
@@ -29,18 +30,23 @@ const branchPublicSelect = {
 
 type PublicBranch = Prisma.BranchGetPayload<{ select: typeof branchPublicSelect }>;
 
-type BranchWithKeys = PublicBranch & { dadataApiKey: string | null; dadataSecretKey: string | null };
+type BranchWithKeys = PublicBranch & { dadataApiKey: string | null; dadataSecretKey: string | null; twogisApiKey: string | null };
 
 function toPublicBranch(branch: BranchWithKeys) {
-  const { dadataApiKey, dadataSecretKey, ...rest } = branch;
-  return { ...rest, hasDadataApiKey: !!dadataApiKey?.trim(), hasDadataSecretKey: !!dadataSecretKey?.trim() };
+  const { dadataApiKey, dadataSecretKey, twogisApiKey, ...rest } = branch;
+  return {
+    ...rest,
+    hasDadataApiKey: !!dadataApiKey?.trim(),
+    hasDadataSecretKey: !!dadataSecretKey?.trim(),
+    hasTwogisApiKey: !!twogisApiKey?.trim(),
+  };
 }
 
 // Used by the SUPERADMIN-only Филиалы admin page — needs to show whether a
 // branch-level key is set, but never the key itself.
 export async function listBranches() {
   const branches = await prisma.branch.findMany({
-    select: { ...branchPublicSelect, dadataApiKey: true, dadataSecretKey: true },
+    select: { ...branchPublicSelect, dadataApiKey: true, dadataSecretKey: true, twogisApiKey: true },
     orderBy: { name: "asc" },
   });
   return branches.map(toPublicBranch);
@@ -64,13 +70,14 @@ export async function updateBranch(
     innEnabled?: boolean;
     dadataApiKey?: string | null;
     dadataSecretKey?: string | null;
+    twogisApiKey?: string | null;
   },
   changedById: number
 ) {
   return prisma.$transaction(async (tx) => {
     const before = await tx.branch.findUnique({
       where: { id },
-      select: { ...branchPublicSelect, dadataApiKey: true, dadataSecretKey: true },
+      select: { ...branchPublicSelect, dadataApiKey: true, dadataSecretKey: true, twogisApiKey: true },
     });
     if (!before) return null;
 
@@ -78,7 +85,7 @@ export async function updateBranch(
     if (result.count === 0) return null;
     const branch = await tx.branch.findUnique({
       where: { id },
-      select: { ...branchPublicSelect, dadataApiKey: true, dadataSecretKey: true },
+      select: { ...branchPublicSelect, dadataApiKey: true, dadataSecretKey: true, twogisApiKey: true },
     });
     if (!branch) return null;
 
@@ -91,7 +98,7 @@ export async function updateBranch(
       data,
       changedById,
       BRANCH_FIELD_LABELS,
-      new Set(["dadataApiKey", "dadataSecretKey"])
+      new Set(["dadataApiKey", "dadataSecretKey", "twogisApiKey"])
     );
 
     return toPublicBranch(branch);
@@ -118,6 +125,11 @@ export async function isInnEnabled(branchId: number): Promise<boolean> {
 export async function getDadataApiKey(branchId: number): Promise<string | null> {
   const branch = await prisma.branch.findUnique({ where: { id: branchId }, select: { dadataApiKey: true } });
   return branch?.dadataApiKey?.trim() || process.env.DADATA_API_KEY || null;
+}
+
+export async function getTwogisApiKey(branchId: number): Promise<string | null> {
+  const branch = await prisma.branch.findUnique({ where: { id: branchId }, select: { twogisApiKey: true } });
+  return branch?.twogisApiKey?.trim() || null;
 }
 
 export async function getDadataSecretKey(branchId: number): Promise<string | null> {

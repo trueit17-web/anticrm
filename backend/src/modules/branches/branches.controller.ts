@@ -34,6 +34,7 @@ const updateSchema = z.object({
   innEnabled: z.boolean().optional(),
   dadataApiKey: z.string().nullable().optional(),
   dadataSecretKey: z.string().nullable().optional(),
+  twogisApiKey: z.string().nullable().optional(),
 });
 
 export async function updateBranchHandler(req: Request, res: Response) {
@@ -47,6 +48,9 @@ export async function updateBranchHandler(req: Request, res: Response) {
   // to an empty string".
   if (typeof data.dadataApiKey === "string") {
     data.dadataApiKey = data.dadataApiKey.trim() || null;
+  }
+  if (typeof data.twogisApiKey === "string") {
+    data.twogisApiKey = data.twogisApiKey.trim() || null;
   }
   if (typeof data.dadataSecretKey === "string") {
     data.dadataSecretKey = data.dadataSecretKey.trim() || null;

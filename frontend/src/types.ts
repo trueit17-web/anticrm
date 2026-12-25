@@ -65,6 +65,7 @@ export interface Branch {
   // one is currently set.
   hasDadataApiKey: boolean;
   hasDadataSecretKey: boolean;
+  hasTwogisApiKey: boolean;
 }
 
 // --- "ИНН" module ---

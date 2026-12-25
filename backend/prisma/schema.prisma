@@ -76,6 +76,9 @@ model Branch {
   // standardization of unclear client addresses. Falls back to
   // DADATA_SECRET_KEY. Write-only like dadataApiKey.
   dadataSecretKey String?
+  // 2GIS key: with it the call card picks the СФР offices nearest by distance.
+  // Write-only like the DaData ones.
+  twogisApiKey    String?
 
   // SUPERADMIN-controlled toggle (Филиалы page) for the "Считать кош"
   // module — reads outgoing USDT TRC-20 transfers of the branch's source
@@ -610,6 +613,14 @@ model SocialFundOffice {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// Coordinates from the 2GIS geocoder; lat/lon null = it doesn't know the address.
+model GeoPoint {
+  query     String   @id
+  lat       Float?
+  lon       Float?
+  createdAt DateTime @default(now())
 }
 
 // DaData standardization results, so that each address is paid for only once.

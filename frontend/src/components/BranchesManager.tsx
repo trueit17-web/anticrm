@@ -20,6 +20,8 @@ function BranchRow({
   const [dadataApiKey, setDadataApiKey] = useState("");
   const [clearApiKey, setClearApiKey] = useState(false);
   const [dadataSecretKey, setDadataSecretKey] = useState("");
+  const [twogisApiKey, setTwogisApiKey] = useState("");
+  const [clearTwogisKey, setClearTwogisKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -28,7 +30,11 @@ function BranchRow({
     setError(null);
     setSaving(true);
     try {
-      const payload: { name: string; dadataApiKey?: string | null; dadataSecretKey?: string | null } = { name };
+      const payload: { name: string; dadataApiKey?: string | null; dadataSecretKey?: string | null; twogisApiKey?: string | null } = {
+        name,
+      };
+      if (clearTwogisKey) payload.twogisApiKey = null;
+      else if (twogisApiKey.trim()) payload.twogisApiKey = twogisApiKey.trim();
       // "Удалить ключ" drops the pair.
       if (clearApiKey) payload.dadataApiKey = payload.dadataSecretKey = null;
       else {
@@ -70,6 +76,20 @@ function BranchRow({
             Удалить ключ
           </label>
         )}
+        <input
+          type="password"
+          autoComplete="new-password"
+          value={twogisApiKey}
+          onChange={(e) => setTwogisApiKey(e.target.value)}
+          placeholder={branch.hasTwogisApiKey ? "Ключ 2ГИС задан" : "2ГИС API-ключ (ближайший СФР)"}
+          disabled={clearTwogisKey}
+        />
+        {branch.hasTwogisApiKey && (
+          <label className="toggle-inline">
+            <input type="checkbox" checked={clearTwogisKey} onChange={(e) => setClearTwogisKey(e.target.checked)} />
+            Удалить ключ 2ГИС
+          </label>
+        )}
         <button type="submit" className="btn-save" disabled={saving}>
           <IconCheck width={15} height={15} />
           {saving ? "Сохранение..." : "Сохранить"}
@@ -87,6 +107,14 @@ function BranchRow({
         </a>
         . С секретным ключом непонятные адреса в карточке звонка проверяются автоматически через платную
         стандартизацию DaData (20 коп. за адрес, списывается с баланса).
+        <br />
+        <br />
+        {branch.hasTwogisApiKey ? "Ключ 2ГИС задан. " : "Ключ 2ГИС не задан — СФР подбирается по городу и району. "}
+        С ключом геокодера карточка звонка показывает ближайшие по расстоянию службы СФР. Запросы платные, ключ — на{" "}
+        <a href="https://platform.2gis.ru" target="_blank" rel="noreferrer">
+          platform.2gis.ru
+        </a>
+        .
       </p>
       {error && <p className="error-text">{error}</p>}
     </li>

@@ -1,7 +1,8 @@
 import { prisma } from "../../lib/prisma";
 import { extractCity } from "../../utils/extractCity";
 import { findCapitalForRegion } from "../../utils/regionCapitals";
-import { findNearestSfr } from "../../utils/sfrOffices";
+import { findNearestSfr, sfrInRegion } from "../../utils/sfrOffices";
+import { distanceKm, geocode, Point } from "../../utils/twogisGeocode";
 import { stripPostalIndex } from "../../utils/stripPostalIndex";
 
 // The DB's @unique on `city` is case-sensitive, so "Москва" and "москва"
@@ -90,6 +91,33 @@ async function findOfficeByCity(city: string) {
   return prisma.socialFundOffice.findFirst({ where: { city: { equals: city, mode: "insensitive" } } });
 }
 
+const NEAREST_SHOWN = 3;
+const PARALLEL = 8;
+
+// The offices of the client's region closest to their address, by straight line.
+// null = can't be done properly, so the town/district match is used instead.
+export async function nearestByDistance(address: string, key: string, regionHint?: string) {
+  const found = address ? sfrInRegion(address, regionHint) : null;
+  if (!found || found.offices.length === 0) return null;
+  const named = address.toLowerCase().includes(found.region.toLowerCase());
+  const client = await geocode(named ? address : `${found.region}, ${address}`, key);
+  if (!client) return null;
+
+  const placed: { address: string; point: Point }[] = [];
+  for (let i = 0; i < found.offices.length; i += PARALLEL) {
+    const chunk = found.offices.slice(i, i + PARALLEL);
+    const points = await Promise.all(chunk.map((o) => geocode(o.query, key)));
+    // Without an answer for some office the "nearest" could be a wrong one.
+    if (points.includes(undefined)) return null;
+    points.forEach((point, j) => point && placed.push({ address: chunk[j].address, point }));
+  }
+  if (placed.length === 0) return null;
+  return placed
+    .map((o) => ({ address: o.address, km: Math.round(distanceKm(client, o.point) * 10) / 10 }))
+    .sort((a, b) => a.km - b.km)
+    .slice(0, NEAREST_SHOWN);
+}
+
 // `city` is null when no city could be parsed out of the address at all;
 // `address` is null if nothing in the admin-curated (regional-capital-only)
 // list matches that city either — the frontend renders the same "не
@@ -100,8 +128,21 @@ async function findOfficeByCity(city: string) {
 export async function lookupSocialFundAddress(
   rawAddress: string,
   regionHint?: string,
-  cell?: string
-): Promise<{ city: string | null; address: string | null; others?: string[]; by?: "city" | "district" }> {
+  cell?: string,
+  twogisKey?: string | null
+): Promise<{
+  city: string | null;
+  address: string | null;
+  others?: string[];
+  by?: "city" | "district" | "2gis";
+  // With "2gis": every office found with its distance, nearest first.
+  nearest?: { address: string; km: number }[];
+}> {
+  if (twogisKey) {
+    const byDistance = await nearestByDistance(rawAddress, twogisKey, regionHint);
+    if (byDistance) return { city: null, address: byDistance[0].address, by: "2gis", nearest: byDistance };
+  }
+
   const nearest = findNearestSfr(rawAddress, regionHint, cell);
   if (nearest) {
     const [address, ...others] = nearest.addresses;

@@ -12,6 +12,8 @@ import {
   searchSocialFundOffices,
   updateSocialFundOffice,
 } from "./socialFundOffices.service";
+import { resolveBranchId } from "../../utils/branchScope";
+import { getTwogisApiKey } from "../branches/branches.service";
 
 export async function listSocialFundOfficesHandler(_req: Request, res: Response) {
   const offices = await listSocialFundOffices();
@@ -103,7 +105,9 @@ export async function lookupSocialFundOfficeHandler(req: Request, res: Response)
   if (!parsed.success) {
     return res.status(400).json({ error: "Укажите адрес или регион" });
   }
-  const result = await lookupSocialFundAddress(parsed.data.address ?? "", parsed.data.region, parsed.data.cell);
+  const branchId = await resolveBranchId(req);
+  const twogisKey = branchId !== null ? await getTwogisApiKey(branchId) : null;
+  const result = await lookupSocialFundAddress(parsed.data.address ?? "", parsed.data.region, parsed.data.cell, twogisKey);
   res.json(result);
 }
 

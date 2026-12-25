@@ -75,12 +75,32 @@ export interface NearestSfr {
 
 const unique = (list: Office[]) => [...new Set(list.map((o) => o.address))];
 
+function regionOf(address: string, city: string | null | undefined, regionHint?: string): string | null {
+  const hinted = regionsNamedIn(regionHint ?? "");
+  return hinted.length === 1 ? hinted[0] : ((city && CITY_REGIONS[city]) || regionsNamedIn(address)[0]) ?? null;
+}
+
+// Every office serving the client's region, as texts a geocoder can place.
+// null = the region can't be told.
+export function sfrInRegion(address: string, regionHint?: string): { region: string; offices: { address: string; query: string }[] } | null {
+  const region = regionOf(address, normalizeAddress(address).city, regionHint);
+  if (!region) return null;
+  const list = offices().filter((o) => BRANCH_REGIONS[o.branch]?.includes(region));
+  return {
+    region,
+    offices: unique(list).map((a) => {
+      // The site's addresses leave the region out; a branch serving two
+      // (Москва and область) doesn't say which, so nothing is added there.
+      const served = BRANCH_REGIONS[list.find((o) => o.address === a)!.branch];
+      return { address: a, query: served.length === 1 ? `${served[0]}, ${a}` : a };
+    }),
+  };
+}
+
 // `address` is the normalized main address, `cell` the whole uploaded cell.
 export function findNearestSfr(address: string, regionHint?: string, cell?: string): NearestSfr | null {
   const { city } = normalizeAddress(address);
-  const hinted = regionsNamedIn(regionHint ?? "");
-  const region =
-    hinted.length === 1 ? hinted[0] : ((city && CITY_REGIONS[city]) || regionsNamedIn(address)[0]) ?? null;
+  const region = regionOf(address, city, regionHint);
   const special = city === "москва" || city === "санкт-петербург";
   let pool = region ? offices().filter((o) => BRANCH_REGIONS[o.branch]?.includes(region)) : offices();
 
