@@ -1786,99 +1786,7 @@ body.col-resizing .col-resizer {
   flex-wrap: wrap;
 }
 
-.batch-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1 1 420px;
-  min-width: 0;
-}
 
-/* A base card: name and buttons share the first line, details sit right under
-   it. The buttons span two rows so their height doesn't push the lines apart. */
-.admin-option-list.batch-list li.batch-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto auto auto;
-  column-gap: 16px;
-  row-gap: 2px;
-}
-
-.batch-card > .batch-info {
-  display: contents;
-}
-
-.batch-card .batch-info > * {
-  grid-column: 1 / -1;
-}
-
-.batch-card .batch-info > .batch-title,
-.batch-card .batch-info > .batch-meta {
-  grid-column: 1;
-}
-
-.batch-card .batch-title {
-  grid-row: 1;
-  align-self: center;
-}
-
-.batch-card .batch-meta {
-  grid-row: 2;
-}
-
-.batch-card .batch-stats {
-  margin-top: 6px;
-}
-
-.batch-card > .admin-option-actions {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: start;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.batch-card > .admin-option-actions button:not(.delete-x) {
-  padding-top: 5px;
-  padding-bottom: 5px;
-}
-
-@media (max-width: 760px) {
-  .admin-option-list.batch-list li.batch-card {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .batch-card > .admin-option-actions {
-    grid-column: 1;
-    grid-row: auto;
-    justify-content: flex-start;
-  }
-}
-
-.batch-title {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-  flex-wrap: wrap;
-  font-size: 1.05em;
-  overflow-wrap: anywhere;
-}
-
-.batch-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.batch-stat {
-  display: flex;
-  flex-direction: column;
-  min-width: 92px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 0.9em;
-}
 
 .queue-head {
   display: flex;
@@ -3999,11 +3907,6 @@ body.col-resizing .col-resizer::after {
   color: var(--primary-dark);
 }
 
-.batch-active-badge {
-  color: var(--success, #16a34a);
-  font-weight: 700;
-}
-
 .call-card-address {
   font-size: 1.2em;
   font-weight: 800;
@@ -4105,17 +4008,6 @@ body.col-resizing .col-resizer::after {
   padding: 0;
   margin-left: 4px;
   vertical-align: middle;
-}
-
-.batch-branches {
-  font-size: 13px;
-}
-
-.batch-branches label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-right: 14px;
 }
 
 .conv-seg--lep,
@@ -4244,34 +4136,58 @@ body:has(.call-overlay) .page-header-bar {
   margin-bottom: 16px;
 }
 
-/* Active bases on the left, the rest on the right, both listed in full. */
-.batch-columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  align-items: start;
-}
 
-.batch-columns .batches-scroll {
-  max-height: none;
-  overflow: visible;
-}
 
-.batch-columns .admin-option-list.batch-list li.batch-card {
-  grid-template-columns: minmax(0, 1fr);
+/* «Загруженные базы»: one compact row per base, access settings unfolded on demand. */
+.batch-filter { max-width: 360px; margin-bottom: 12px; }
+.batch-group h3 { color: var(--text); margin: 12px 0 6px; }
+.batch-rows { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.batch-row {
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.5);
 }
-
-.batch-columns .batch-card > .admin-option-actions {
-  grid-column: 1;
-  grid-row: auto;
-  justify-content: flex-start;
+.batch-row-active { border-left-color: #2f9e5f; }
+.batch-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.batch-row-name { display: flex; flex-direction: column; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.batch-row-name .muted,
+.batch-row-access { font-size: 0.88em; }
+.batch-numbers { display: flex; margin: 0; gap: 4px; }
+.batch-numbers div { width: 82px; text-align: center; }
+.batch-numbers dt { font-size: 0.78em; }
+.batch-numbers dd { margin: 0; font-weight: 700; }
+.batch-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.batch-row-actions button:not(.delete-x) { min-height: 0; padding: 6px 12px; font-size: 0.9em; }
+/* The same width for «Включить» and «Выключить», so the buttons line up. */
+.batch-row-actions button:first-child { min-width: 104px; }
+.batch-row-actions .delete-x { width: 30px; height: 30px; min-height: 0; }
+.batch-row-confirm,
+.batch-access {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
 }
-
-@media (max-width: 1000px) {
-  .batch-columns {
-    grid-template-columns: 1fr;
-  }
+.batch-row-confirm { align-items: center; }
+.batch-access fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 220px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
+.batch-access legend { font-weight: 600; padding: 0 4px; }
+.batch-access label { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; }
+.batch-access input { width: auto; min-height: 0; margin: 0; }
+.batch-access .batch-access-users { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
 
 .contacts-regions {
   display: flex;

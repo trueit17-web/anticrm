@@ -404,11 +404,15 @@ function BatchesSection({ batches, branches, loading, error, onDeleted }: {
     }
   }
 
+  const [filter, setFilter] = useState("");
+  const [openIds, setOpenIds] = useState<number[]>([]);
+
   const activeBatches = batches.filter((b) => !b.archivedAt);
   const archivedBatches = batches.filter((b) => b.archivedAt);
+  const shownBatches = activeBatches.filter((b) => b.fileName.toLowerCase().includes(filter.trim().toLowerCase()));
 
   return (
-    <section className="admin-field-card contacts-bases">
+    <section className="admin-field-card contacts-bases own-bases-card">
       <h2>Загруженные базы{activeBatches.length > 0 ? ` (${activeBatches.length})` : ""}</h2>
       <p className="muted">В очередь на прозвон попадают контакты активных баз (можно включить несколько — они выдаются из всех по очереди); при включённом автопереключении по региону — только пока у региона контакта открыто окно обзвона.</p>
       {activateError && <p className="error-text">{activateError}</p>}
@@ -416,147 +420,192 @@ function BatchesSection({ batches, branches, loading, error, onDeleted }: {
       {loading && <p className="muted">Загрузка...</p>}
       {error && <p className="error-text">{error}</p>}
       {!loading && !error && activeBatches.length === 0 && <p className="muted">Баз пока нет.</p>}
-      {!loading && !error && activeBatches.length > 0 && (
-        <div className="batch-columns">
-          {(
-            [
-              ["Активные", activeBatches.filter((b) => b.isActive)],
-              ["Неактивные", activeBatches.filter((b) => !b.isActive)],
-            ] as const
-          ).map(([title, list]) => (
-        <div key={title}>
-        <h3>
-          {title} ({list.length})
-        </h3>
-        <div className="batches-scroll">
-          <ul className="admin-option-list batch-list">
-            {list.map((b) => {
-              const c = b.counts;
-              const reached = c.REACHED ?? 0;
-              const notReached = c.NOT_REACHED ?? 0;
-              const remaining = c.NEW ?? 0;
-              const worked = Object.entries(c).reduce((sum, [status, n]) => (status === "NEW" ? sum : sum + (n ?? 0)), 0);
-              return (
-                <li key={b.id} className="batch-card">
-                  <span className="batch-info">
-                    <span className="batch-title">
-                      <strong>{b.fileName}</strong>
-                      {b.isActive && <span className="batch-active-badge">● Активная</span>}
-                    </span>
-                    <span className="muted batch-meta">
-                      {b.totalCount} шт. · {formatDateTime(b.createdAt)} ·{" "}
-                      <EmployeeNameButton id={b.uploadedBy.id} fullName={b.uploadedBy.fullName} />
-                    </span>
-                    <span className="batch-stats">
-                      {(
-                        [
-                          ["В очереди", remaining],
-                          ["Передал", reached],
-                          ["Недозвон", notReached],
-                        ] as const
-                      ).map(([label, value]) => (
-                        <span key={label} className="batch-stat">
-                          <span className="muted">{label}</span>
-                          <strong>{value}</strong>
+      {!loading && !error && activeBatches.length > 1 && (
+        <input
+          className="batch-filter"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="Найти базу по названию"
+          aria-label="Найти базу по названию"
+        />
+      )}
+      {!loading &&
+        !error &&
+        activeBatches.length > 0 &&
+        (
+          [
+            ["В обзвоне", shownBatches.filter((b) => b.isActive)],
+            ["Выключены", shownBatches.filter((b) => !b.isActive)],
+          ] as const
+        ).map(([title, list]) => (
+          <div key={title} className="batch-group">
+            <h3>
+              {title} ({list.length})
+            </h3>
+            <ul className="batch-rows">
+              {list.map((b) => {
+                const c = b.counts;
+                const remaining = c.NEW ?? 0;
+                const worked = Object.entries(c).reduce((sum, [status, n]) => (status === "NEW" ? sum : sum + (n ?? 0)), 0);
+                const open = openIds.includes(b.id);
+                const nobody = b.restrictedToUsers && b.userIds.length === 0;
+                const access = [
+                  branches.length > 1
+                    ? branches
+                        .filter((br) => b.branchIds.includes(br.id))
+                        .map((br) => br.name)
+                        .join(", ")
+                    : "",
+                  b.restrictedToUsers ? (nobody ? "никому не выдаётся" : `выбрано: ${b.userIds.length}`) : "все пользователи",
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <li key={b.id} className={`batch-row${b.isActive ? " batch-row-active" : ""}`}>
+                    <div className="batch-row-head">
+                      <div className="batch-row-name">
+                        <strong>{b.fileName}</strong>
+                        <span className="muted">
+                          {b.totalCount} шт. · {formatDateTime(b.createdAt)} ·{" "}
+                          <EmployeeNameButton id={b.uploadedBy.id} fullName={b.uploadedBy.fullName} />
                         </span>
-                      ))}
-                    </span>
-                    {branches.length > 1 && (
-                      <span className="batch-branches">
-                        <span className="muted">Доступна филиалам: </span>
-                        {branches.map((br) => (
-                          <label key={br.id}>
-                            <input type="checkbox" checked={b.branchIds.includes(br.id)} onChange={() => handleToggleBranch(b, br.id)} />
-                            {br.name}
-                          </label>
+                      </div>
+                      <dl className="batch-numbers">
+                        {(
+                          [
+                            ["В очереди", remaining],
+                            ["Передал", c.REACHED ?? 0],
+                            ["Недозвон", c.NOT_REACHED ?? 0],
+                          ] as const
+                        ).map(([label, value]) => (
+                          <div key={label}>
+                            <dt className="muted">{label}</dt>
+                            <dd>{value}</dd>
+                          </div>
                         ))}
-                      </span>
+                      </dl>
+                      <div className="batch-row-actions">
+                        <button
+                          type="button"
+                          className={b.isActive ? "secondary" : ""}
+                          disabled={activatingId === b.id}
+                          onClick={() => handleActivate(b.id, !b.isActive)}
+                        >
+                          {activatingId === b.id ? "..." : b.isActive ? "Выключить" : "Включить"}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          aria-expanded={open}
+                          onClick={() => setOpenIds(open ? openIds.filter((id) => id !== b.id) : [...openIds, b.id])}
+                        >
+                          Доступ {open ? "▴" : "▾"}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={exportingId === b.id}
+                          onClick={() => handleExport(b)}
+                          title="Excel: НДЗ и не взятые в работу"
+                        >
+                          {exportingId === b.id ? "..." : "Выгрузить НДЗ"}
+                        </button>
+                        <button
+                          type="button"
+                          className="delete-x"
+                          title="Удалить базу"
+                          aria-label="Удалить базу"
+                          onClick={() => setConfirmingId(b.id)}
+                        >
+                          <IconTrash width={13} height={13} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className={nobody ? "error-text batch-row-access" : "muted batch-row-access"}>{access}</div>
+
+                    {confirmingId === b.id && (
+                      <div className="batch-row-confirm">
+                        <span>
+                          {worked > 0
+                            ? `В базе «${b.fileName}» уже обработано контактов: ${worked}. Она уйдёт в архив и будет снята с обзвона, а ${remaining} контактов из очереди удалятся.`
+                            : `Удалить базу «${b.fileName}» (${b.totalCount} шт.)?`}
+                        </span>
+                        <button type="button" className="btn-cancel" disabled={deleting} onClick={() => handleDelete(b.id)}>
+                          {deleting ? "Удаление..." : worked > 0 ? "Да, в архив" : "Да, удалить"}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => {
+                            setConfirmingId(null);
+                            setDeleteError(null);
+                          }}
+                        >
+                          Отмена
+                        </button>
+                        {deleteError && <p className="error-text">{deleteError}</p>}
+                      </div>
                     )}
-                    <span className="batch-branches">
-                      <span className="muted">Прозванивают: </span>
-                      {b.restrictedToUsers ? "только выбранные " : "все пользователи "}
-                      <button type="button" className="secondary" onClick={() => handleUsers(b.id, { restricted: !b.restrictedToUsers })}>
-                        {b.restrictedToUsers ? "Открыть всем" : "Убрать у всех и выбрать"}
-                      </button>
-                    </span>
-                    {!b.restrictedToUsers && (
-                      <span className="batch-branches">
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={b.includeAssigned}
-                            onChange={(e) => handleUsers(b.id, { includeAssigned: e.target.checked })}
-                          />
-                          Выдавать и тем, у кого есть свои базы
-                        </label>
-                      </span>
-                    )}
-                    {b.restrictedToUsers && (
-                      <span className="batch-branches">
-                        {staff
-                          .filter((u) => u.branchIds === null || u.branchIds.some((id) => b.branchIds.includes(id)))
-                          .map((u) => (
-                            <label key={u.id}>
+
+                    {open && (
+                      <div className="batch-access">
+                        {branches.length > 1 && (
+                          <fieldset>
+                            <legend>Доступна филиалам</legend>
+                            {branches.map((br) => (
+                              <label key={br.id}>
+                                <input type="checkbox" checked={b.branchIds.includes(br.id)} onChange={() => handleToggleBranch(b, br.id)} />
+                                {br.name}
+                              </label>
+                            ))}
+                          </fieldset>
+                        )}
+                        <fieldset>
+                          <legend>Кому выдаётся</legend>
+                          <label>
+                            <input type="radio" checked={!b.restrictedToUsers} onChange={() => handleUsers(b.id, { restricted: false })} />
+                            Всем пользователям
+                          </label>
+                          <label>
+                            <input type="radio" checked={b.restrictedToUsers} onChange={() => handleUsers(b.id, { restricted: true })} />
+                            Только выбранным
+                          </label>
+                          {!b.restrictedToUsers && (
+                            <label>
                               <input
                                 type="checkbox"
-                                checked={b.userIds.includes(u.id)}
-                                onChange={(e) => handleUsers(b.id, { userId: u.id, selected: e.target.checked })}
+                                checked={b.includeAssigned}
+                                onChange={(e) => handleUsers(b.id, { includeAssigned: e.target.checked })}
                               />
-                              {u.fullName}
+                              Выдавать и тем, у кого есть свои базы
                             </label>
-                          ))}
-                        {b.userIds.length === 0 && <span className="error-text">Никто не выбран — база никому не выдаётся.</span>}
-                      </span>
+                          )}
+                        </fieldset>
+                        {b.restrictedToUsers && (
+                          <fieldset className="batch-access-users">
+                            <legend>Кто прозванивает</legend>
+                            {staff
+                              .filter((u) => u.branchIds === null || u.branchIds.some((id) => b.branchIds.includes(id)))
+                              .map((u) => (
+                                <label key={u.id}>
+                                  <input
+                                    type="checkbox"
+                                    checked={b.userIds.includes(u.id)}
+                                    onChange={(e) => handleUsers(b.id, { userId: u.id, selected: e.target.checked })}
+                                  />
+                                  {u.fullName}
+                                </label>
+                              ))}
+                          </fieldset>
+                        )}
+                      </div>
                     )}
-                    {confirmingId === b.id && deleteError && <p className="error-text">{deleteError}</p>}
-                  </span>
-                  {confirmingId === b.id ? (
-                    <span className="admin-option-actions">
-                      <span className="muted">
-                        {worked > 0
-                          ? `В базе «${b.fileName}» уже обработано контактов: ${worked}. Она уйдёт в архив и будет снята с обзвона, а ${remaining} контактов из очереди удалятся.`
-                          : `Удалить базу «${b.fileName}» (${b.totalCount} шт.)?`}
-                      </span>
-                      <button className="secondary" disabled={deleting} onClick={() => handleDelete(b.id)}>
-                        {deleting ? "Удаление..." : worked > 0 ? "Да, в архив" : "Да, удалить"}
-                      </button>
-                      <button
-                        className="secondary"
-                        onClick={() => {
-                          setConfirmingId(null);
-                          setDeleteError(null);
-                        }}
-                      >
-                        Отмена
-                      </button>
-                    </span>
-                  ) : (
-                    <span className="admin-option-actions">
-                    <button className="secondary" disabled={activatingId === b.id} onClick={() => handleActivate(b.id, !b.isActive)}>
-                      {activatingId === b.id ? "..." : b.isActive ? "Снять с обзвона" : "Активировать"}
-                    </button>
-                    <button className="secondary" disabled={exportingId === b.id} onClick={() => handleExport(b)} title="Excel: НДЗ и не взятые в работу">
-                      {exportingId === b.id ? "..." : "Выгрузить НДЗ"}
-                    </button>
-                    <button
-                      className="delete-x"
-                      title="Удалить базу"
-                      aria-label="Удалить базу"
-                      onClick={() => setConfirmingId(b.id)}
-                    >
-                      <IconTrash width={13} height={13} />
-                    </button>
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-        </div>
-          ))}
-        </div>
-      )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
       {!loading && !error && archivedBatches.length > 0 && (
         <div>
           <button type="button" className="secondary" onClick={() => setShowArchive((v) => !v)}>
