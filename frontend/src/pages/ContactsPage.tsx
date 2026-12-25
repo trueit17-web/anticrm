@@ -434,9 +434,6 @@ function BatchesSection({ batches, branches, loading, error, onDeleted }: {
               const c = b.counts;
               const reached = c.REACHED ?? 0;
               const notReached = c.NOT_REACHED ?? 0;
-              const declined = c.DECLINED ?? 0;
-              const callback = c.CALLBACK ?? 0;
-              const inProgress = c.IN_PROGRESS ?? 0;
               const remaining = c.NEW ?? 0;
               const worked = Object.entries(c).reduce((sum, [status, n]) => (status === "NEW" ? sum : sum + (n ?? 0)), 0);
               return (
@@ -454,11 +451,8 @@ function BatchesSection({ batches, branches, loading, error, onDeleted }: {
                       {(
                         [
                           ["В очереди", remaining],
-                          ["В работе", inProgress],
                           ["Передал", reached],
                           ["Недозвон", notReached],
-                          ["Отказ", declined],
-                          ["Перезвонить", callback],
                         ] as const
                       ).map(([label, value]) => (
                         <span key={label} className="batch-stat">
@@ -1136,7 +1130,7 @@ export function ContactsPage() {
               )}
               {tab === "lookup" && (
                 <>
-                  <ContactFinder />
+                  <ContactFinder onDeleted={loadBatches} />
                   <div className="contacts-top-row">
                     <SocialFundOfficesSection
                       count={officesCount}

@@ -4220,6 +4220,18 @@ body:has(.call-overlay) .page-header-bar {
   padding: 10px 14px;
 }
 
+.contact-finder-delete,
+.contact-finder-confirm {
+  margin-top: 8px;
+}
+
+.contact-finder-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .contact-finder li .muted {
   color: var(--text);
   opacity: 0.65;
@@ -4232,7 +4244,7 @@ body:has(.call-overlay) .page-header-bar {
   margin-bottom: 16px;
 }
 
-/* Active bases on the left, the rest on the right, each scrolling on its own. */
+/* Active bases on the left, the rest on the right, both listed in full. */
 .batch-columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4241,7 +4253,8 @@ body:has(.call-overlay) .page-header-bar {
 }
 
 .batch-columns .batches-scroll {
-  max-height: 70vh;
+  max-height: none;
+  overflow: visible;
 }
 
 .batch-columns .admin-option-list.batch-list li.batch-card {

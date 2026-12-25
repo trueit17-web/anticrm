@@ -18,6 +18,7 @@ import {
   setRegionWeightHandler,
   resetRegionWeightsHandler,
   findContactHoldersHandler,
+  deleteContactHandler,
   activeCallsHandler,
   setCallWindowsHandler,
   getMyDepositHandler,
@@ -257,3 +258,6 @@ contactsRouter.get(
   requireRole(Role.MANAGER, Role.ADMIN, Role.SUPERADMIN),
   asyncHandler(lookupSocialFundOfficeHandler)
 );
+
+// Removing a single contact from a base. Last, so no fixed path is taken for an id.
+contactsRouter.delete("/:id", requireRole(Role.ADMIN, Role.SUPERADMIN), asyncHandler(deleteContactHandler));

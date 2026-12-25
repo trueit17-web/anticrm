@@ -9,20 +9,43 @@ interface Found {
   phone: string;
   status: ContactStatus;
   fileName: string;
+  region: string | null;
+  ownBase: boolean;
+  branchName: string;
+  canDelete: boolean;
   claims: { fullName: string; at: string }[];
 }
 
 const when = (at: string) => new Date(at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
 
-// Admins: find by name or phone who a contact was handed to.
-export function ContactFinder() {
+// Admins: find a contact in any base by name or phone, see who it was handed
+// to, and delete it.
+export function ContactFinder({ onDeleted }: { onDeleted: () => void }) {
   const [query, setQuery] = useState("");
   const [contacts, setContacts] = useState<Found[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingId, setConfirmingId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  async function remove(id: number) {
+    setDeletingId(id);
+    setError(null);
+    try {
+      await api.delete(`/contacts/${id}`);
+      setContacts((list) => list?.filter((c) => c.id !== id) ?? null);
+      setConfirmingId(null);
+      onDeleted();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Не удалось удалить");
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   useEffect(() => {
     setContacts(null);
     setError(null);
+    setConfirmingId(null);
     if (query.trim().length < 3) return;
     let stale = false;
     const timer = window.setTimeout(() => {
@@ -43,10 +66,11 @@ export function ContactFinder() {
 
   return (
     <section className="admin-field-card">
-      <h2>Кому выдан контакт</h2>
+      <h2>Поиск контакта по всем базам</h2>
       <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Номер или ФИО (от 3 знаков)" />
       {error && <p className="error-text">{error}</p>}
       {contacts?.length === 0 && <p className="muted">Ничего не найдено.</p>}
+      {contacts?.length === 50 && <p className="muted">Показаны первые 50 — уточните запрос.</p>}
       {contacts && contacts.length > 0 && (
         <ul className="my-calls contact-finder">
           {contacts.map((c) => (
@@ -55,6 +79,8 @@ export function ContactFinder() {
                 <strong>{c.fullName ? formatName(c.fullName) : "Без имени"}</strong> {c.phone}
                 <div className="muted">
                   {CONTACT_STATUS_LABELS[c.status]} · {c.fileName}
+                  {c.ownBase ? " (личная)" : ""} · {c.branchName}
+                  {c.region ? ` · ${c.region}` : ""}
                 </div>
                 {c.claims.length === 0 ? (
                   <div className="muted">Никому не выдавался.</div>
@@ -66,6 +92,25 @@ export function ContactFinder() {
                   ))
                 )}
               </div>
+              {c.canDelete &&
+                (confirmingId === c.id ? (
+                  <div className="contact-finder-confirm">
+                    <span>
+                      Удалить из базы безвозвратно?
+                      {c.status !== "NEW" && " Звонки по нему пропадут из статистики."}
+                    </span>
+                    <button type="button" className="btn-cancel" disabled={deletingId === c.id} onClick={() => remove(c.id)}>
+                      Да, удалить
+                    </button>
+                    <button type="button" className="secondary" onClick={() => setConfirmingId(null)}>
+                      Отмена
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" className="secondary contact-finder-delete" onClick={() => setConfirmingId(c.id)}>
+                    Удалить из базы
+                  </button>
+                ))}
             </li>
           ))}
         </ul>

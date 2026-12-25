@@ -465,17 +465,21 @@ export function searchOwnContacts(branchId: number, userId: number, query: strin
   });
 }
 
-// Admins: who a number was handed to. Covers the branch's own bases and the
-// contacts its staff worked from shared ones.
-export async function findContactHolders(branchId: number, query: string) {
+// Admins: find a contact in any uploaded base and see who it was handed to.
+// Covers the branch's bases (managers' own too), the ones shared with it and
+// what its staff worked. null = every branch (a superadmin who hasn't picked one).
+export async function findContactHolders(branchId: number | null, query: string) {
+  const scope: Prisma.ContactWhereInput =
+    branchId === null ? {} : { OR: [{ branchId }, { batch: { branchId } }, { batch: { branchIds: { has: branchId } } }] };
   const contacts = await prisma.contact.findMany({
-    where: { AND: [{ OR: [{ branchId }, { batch: { branchId } }] }, { OR: contactMatch(query) }] },
+    where: { AND: [scope, { OR: contactMatch(query) }] },
     select: {
       id: true,
       fullName: true,
       phone: true,
       status: true,
-      batch: { select: { fileName: true } },
+      region: true,
+      batch: { select: { fileName: true, ownerId: true, branchId: true, branch: { select: { name: true } } } },
       claims: { select: { userId: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 10 },
     },
     orderBy: { claimedAt: { sort: "desc", nulls: "last" } },
@@ -487,8 +491,31 @@ export async function findContactHolders(branchId: number, query: string) {
   return contacts.map(({ batch, claims, ...c }) => ({
     ...c,
     fileName: batch.fileName,
+    ownBase: batch.ownerId !== null,
+    branchName: batch.branch.name,
+    // Only the branch that uploaded the base may delete from it.
+    canDelete: branchId === null || batch.branchId === branchId,
     claims: claims.map((x) => ({ fullName: names.get(x.userId) ?? "удалённый пользователь", at: x.createdAt })),
   }));
+}
+
+// Admins: removes one contact for good — with it go its history of hand-outs
+// and its line in the statistics. A trubka made from it stays.
+export async function deleteContact(id: number, branchId: number | null) {
+  return prisma.$transaction(async (tx) => {
+    const found = await tx.contact.findFirst({
+      where: { id, ...(branchId === null ? {} : { batch: { branchId } }) },
+      select: { batchId: true },
+    });
+    if (!found) return null;
+    await lockBatch(tx, found.batchId);
+    const contact = await tx.contact.delete({
+      where: { id },
+      select: { fullName: true, phone: true, status: true, batch: { select: { id: true, fileName: true, branchId: true } } },
+    });
+    await tx.contactBatch.update({ where: { id: found.batchId }, data: { totalCount: { decrement: 1 } } });
+    return contact;
+  });
 }
 
 // Admins: the contacts out with the branch's staff right now — handed out, not

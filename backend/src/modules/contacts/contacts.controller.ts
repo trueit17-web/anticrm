@@ -1,3 +1,4 @@
+import { DomainError } from "../../utils/DomainError";
 import { Request, Response } from "express";
 import { DEFAULT_WEIGHT, listRegionWeights, resetRegionWeights, setRegionWeight } from "./regionWeights";
 import { ContactStatus, Role } from "@prisma/client";
@@ -19,6 +20,7 @@ import {
   postponeContact,
   searchOwnContacts,
   findContactHolders,
+  deleteContact,
   listActiveCalls,
   setCallWindowsEnabled,
   getCallOperators,
@@ -41,7 +43,7 @@ import {
   releaseContact,
   setOutcome,
 } from "./contacts.service";
-import { auditBatch, auditPersonal, auditQueueSwitch, auditRegionReset, auditRegionWeight, auditUpload } from "./contacts.audit";
+import { auditContactRemoval, auditBatch, auditPersonal, auditQueueSwitch, auditRegionReset, auditRegionWeight, auditUpload } from "./contacts.audit";
 
 // A user's own settings are logged under the branch they're working in.
 async function personal(req: Request, change: () => Promise<unknown>) {
@@ -555,11 +557,27 @@ export async function postponeContactHandler(req: Request, res: Response) {
   res.json({ ok: true });
 }
 
-export async function findContactHoldersHandler(req: Request, res: Response) {
+// The picked branch; null = all of them, for a superadmin only.
+async function branchOrAll(req: Request) {
   const branchId = await resolveBranchId(req);
+  if (branchId === null && req.user!.role !== Role.SUPERADMIN) throw new DomainError(400, "Выберите филиал");
+  return branchId;
+}
+
+export async function findContactHoldersHandler(req: Request, res: Response) {
+  const branchId = await branchOrAll(req);
   const query = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
-  if (branchId === null || query.length < 3) return res.json({ contacts: [] });
+  if (query.length < 3) return res.json({ contacts: [] });
   res.json({ contacts: await findContactHolders(branchId, query) });
+}
+
+export async function deleteContactHandler(req: Request, res: Response) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: "Некорректный контакт" });
+  const contact = await deleteContact(id, await branchOrAll(req));
+  if (!contact) return res.status(404).json({ error: "Контакт не найден" });
+  await auditContactRemoval(req.user!.id, contact);
+  res.status(204).send();
 }
 
 export async function activeCallsHandler(req: Request, res: Response) {

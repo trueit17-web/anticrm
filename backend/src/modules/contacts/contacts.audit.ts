@@ -74,6 +74,17 @@ export async function auditUpload(actor: Actor, id: number, added: number) {
   await record(actor, "batch", id, after.label, {}, { uploaded }, BATCH_LABELS);
 }
 
+export async function auditContactRemoval(
+  userId: number,
+  contact: { fullName: string | null; phone: string; status: string; batch: { id: number; fileName: string; branchId: number } }
+) {
+  const what = [contact.fullName, contact.phone, contact.status === "NEW" ? "не выдавался" : "уже выдавался"]
+    .filter(Boolean)
+    .join(", ");
+  const actor = { userId, branchId: contact.batch.branchId };
+  await record(actor, "batch", contact.batch.id, contact.batch.fileName, {}, { contact: what }, { contact: "Удалён контакт" });
+}
+
 // --- «Частота регионов» ------------------------------------------------------
 
 async function branchInfo(branchId: number) {
