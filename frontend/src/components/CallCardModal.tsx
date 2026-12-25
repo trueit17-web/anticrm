@@ -8,7 +8,7 @@ import { regionLocalTime } from "../lib/regionTime";
 import { formatMoney } from "../lib/money";
 import { formatName } from "../lib/formatName";
 import { normalizeAddress } from "../lib/formatAddress";
-import { IconPhone, IconX } from "./icons";
+import { IconMiniplayer, IconMiniplayerExit, IconPhone, IconX } from "./icons";
 import { canDetach, openDetachedWindow } from "../lib/detachedWindow";
 import { CopyButton } from "./CopyButton";
 import { POSTPONED_EVENT } from "./PostponedContacts";
@@ -369,8 +369,14 @@ export function CallCardModal({
   const card = (
       <div className="modal-card call-card" onClick={(e) => e.stopPropagation()}>
         {canDetach() && (
-          <button type="button" className="secondary call-card-detach" onClick={() => (floating ? floating.close() : detach())}>
-            {floating ? "Вернуть в CRM" : "Открепить"}
+          <button
+            type="button"
+            className="call-card-detach"
+            onClick={() => (floating ? floating.close() : detach())}
+            title={floating ? "Вернуть в CRM" : "Открепить поверх всех окон"}
+            aria-label={floating ? "Вернуть в CRM" : "Открепить"}
+          >
+            {floating ? <IconMiniplayerExit width={20} height={20} /> : <IconMiniplayer width={20} height={20} />}
           </button>
         )}
         <button

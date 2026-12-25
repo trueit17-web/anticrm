@@ -170,6 +170,26 @@ export function IconX(props: IconProps) {
   );
 }
 
+// The miniplayer sign: a screen with a small window in its corner.
+export function IconMiniplayer(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <rect x="12" y="12" width="6.5" height="4.5" rx="0.6" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+// And back: an arrow out of that window into the screen.
+export function IconMiniplayerExit(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M15.5 15.5l-7-7M8.5 13.5v-5h5" />
+    </svg>
+  );
+}
+
 // Two stacked sheets — kept as a fallback/reuse elsewhere if needed.
 export function IconSheets(props: IconProps) {
   return (

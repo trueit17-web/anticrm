@@ -4364,11 +4364,30 @@ body:has(.call-overlay) .page-header-bar {
 }
 
 /* «Открепить»: the call card in its own window */
+/* An icon beside the corner ✕, like it taking no room on the card. */
 .call-card-detach {
-  align-self: flex-start;
-  margin-bottom: 8px;
-  padding: 6px 12px;
-  font-size: 13px;
+  position: absolute;
+  top: 14px;
+  right: 52px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.call-card-detach:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+}
+
+/* The name keeps clear of both corner buttons. */
+.call-card .call-card-detach ~ h2 {
+  padding-right: 80px;
 }
 
 body.detached-body {
