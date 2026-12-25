@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError } from "../api/client";
 import { Contact, ContactStatus } from "../types";
@@ -56,6 +56,17 @@ export function CallCardModal({
   const floatingRef = useRef<Window | null>(null);
   // Leaving the card (or the page it's on) takes the window with it.
   useEffect(() => () => floatingRef.current?.close(), []);
+
+  // A link followed inside the floating window closes that window, a tel: one
+  // included — so from there the call is started by the CRM tab instead.
+  function dial(e: MouseEvent<HTMLAnchorElement>, phone: string) {
+    setCalledPhone(phone);
+    if (!floating) return;
+    e.preventDefault();
+    const link = document.createElement("a");
+    link.href = telHref(phone);
+    link.click();
+  }
 
   async function detach() {
     try {
@@ -407,7 +418,7 @@ export function CallCardModal({
                 href={telHref(mainPhone)}
                 title="Позвонить"
                 aria-label="Позвонить"
-                onClick={() => setCalledPhone(mainPhone)}
+                onClick={(e) => dial(e, mainPhone)}
               >
                 <IconPhone />
               </a>
@@ -417,7 +428,7 @@ export function CallCardModal({
               <div className="call-card-extra-phones">
                 {otherPhones.map((p) => (
                   <span key={p}>
-                    <a href={telHref(p)} onClick={() => setCalledPhone(p)}>
+                    <a href={telHref(p)} onClick={(e) => dial(e, p)}>
                       {p}
                     </a>
                     <CopyButton text={p} label="Скопировать номер" />
