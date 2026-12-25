@@ -316,7 +316,7 @@ export interface HistoryEntry {
 // already have their own history table (трубки/ИНН have their own).
 export interface AdminChangeLogEntry {
   id: number;
-  entityType: "user" | "branch";
+  entityType: "user" | "branch" | "batch" | "region" | "queue" | "personal";
   entityId: number;
   entityLabel: string;
   field: string;
@@ -325,6 +325,8 @@ export interface AdminChangeLogEntry {
   newValue: string | null;
   changedAt: string;
   changedBy: { id: number; fullName: string };
+  // Set on Прозвон entries.
+  branchName: string | null;
 }
 
 export type ContactStatus =

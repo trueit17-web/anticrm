@@ -1,9 +1,9 @@
 import { Request, Response } from "express";
 import { z } from "zod";
-import { listAdminChangeLog } from "./adminLog.service";
+import { ENTITY_TYPES, listAdminChangeLog } from "./adminLog.service";
 
 const querySchema = z.object({
-  entityType: z.enum(["user", "branch"]).optional(),
+  entityType: z.enum(ENTITY_TYPES).optional(),
 });
 
 export async function listAdminChangeLogHandler(req: Request, res: Response) {

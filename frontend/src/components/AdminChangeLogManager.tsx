@@ -12,18 +12,24 @@ function formatChangedAt(iso: string): string {
   });
 }
 
-const ENTITY_LABELS: Record<AdminChangeLogEntry["entityType"], string> = {
-  user: "Пользователь",
-  branch: "Филиал",
-};
+type EntityType = AdminChangeLogEntry["entityType"];
 
-type EntityFilter = "all" | "user" | "branch";
+// Entry label, filter button.
+const ENTITY_TYPES: [EntityType, string, string][] = [
+  ["batch", "База", "Базы"],
+  ["region", "Частота регионов", "Частота регионов"],
+  ["queue", "Выдача номеров", "Настройки выдачи"],
+  ["personal", "Настройки звонков", "Настройки менеджеров"],
+  ["user", "Пользователь", "Пользователи"],
+  ["branch", "Филиал", "Филиалы"],
+];
+const ENTITY_LABELS = Object.fromEntries(ENTITY_TYPES.map(([type, label]) => [type, label])) as Record<EntityType, string>;
 
-// Flat, read-only audit trail for admin-panel actions on Пользователи and
-// Филиалы — трубки and ИНН already have their own per-record "История
-// изменений", so this journal deliberately doesn't duplicate those.
+// Flat, read-only audit trail: Пользователи, Филиалы and everything in Прозвон
+// that changes which numbers are handed out. Трубки and ИНН already have their
+// own per-record "История изменений", so it doesn't duplicate those.
 export function AdminChangeLogManager() {
-  const [filter, setFilter] = useState<EntityFilter>("all");
+  const [filter, setFilter] = useState<EntityType | "all">("all");
   const [entries, setEntries] = useState<AdminChangeLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -40,34 +46,23 @@ export function AdminChangeLogManager() {
   }, [filter]);
 
   return (
-    <div>
+    <div className="own-bases-card">
       <p className="muted">
-        Кто и что менял в разделах «Пользователи» и «Филиалы» — создание, редактирование, перенос
-        между филиалами. У трубок и ИНН своя история изменений, здесь не дублируется.
+        Кто и что менял: пользователи, филиалы и всё, что влияет на выдачу номеров в прозвоне, — базы, частота
+        регионов, настройки выдачи и личные настройки менеджеров.
       </p>
 
       <div className="admin-tabs">
-        <button
-          type="button"
-          className={`admin-tab${filter === "all" ? " admin-tab-active" : ""}`}
-          onClick={() => setFilter("all")}
-        >
-          Всё
-        </button>
-        <button
-          type="button"
-          className={`admin-tab${filter === "user" ? " admin-tab-active" : ""}`}
-          onClick={() => setFilter("user")}
-        >
-          Пользователи
-        </button>
-        <button
-          type="button"
-          className={`admin-tab${filter === "branch" ? " admin-tab-active" : ""}`}
-          onClick={() => setFilter("branch")}
-        >
-          Филиалы
-        </button>
+        {([["all", "", "Всё"], ...ENTITY_TYPES] as [EntityType | "all", string, string][]).map(([type, , title]) => (
+          <button
+            key={type}
+            type="button"
+            className={`admin-tab${filter === type ? " admin-tab-active" : ""}`}
+            onClick={() => setFilter(type)}
+          >
+            {title}
+          </button>
+        ))}
       </div>
 
       {loading && <p className="muted">Загрузка...</p>}
@@ -81,6 +76,8 @@ export function AdminChangeLogManager() {
               {": "}
               [{ENTITY_LABELS[e.entityType]} «{e.entityLabel}»] {e.fieldLabel}: «{e.oldValue ?? "—"}» → «
               {e.newValue ?? "—"}»
+              {/* Region and queue entries are already named by their branch. */}
+              {e.branchName && e.branchName !== e.entityLabel && <span className="muted"> · {e.branchName}</span>}
             </li>
           ))}
         </ul>

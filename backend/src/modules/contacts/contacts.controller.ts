@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { listRegionWeights, resetRegionWeights, setRegionWeight } from "./regionWeights";
+import { DEFAULT_WEIGHT, listRegionWeights, resetRegionWeights, setRegionWeight } from "./regionWeights";
 import { ContactStatus, Role } from "@prisma/client";
 import { z } from "zod";
 import { resolveBranchId } from "../../utils/branchScope";
@@ -41,6 +41,14 @@ import {
   releaseContact,
   setOutcome,
 } from "./contacts.service";
+import { auditBatch, auditPersonal, auditQueueSwitch, auditRegionReset, auditRegionWeight, auditUpload } from "./contacts.audit";
+
+// A user's own settings are logged under the branch they're working in.
+async function personal(req: Request, change: () => Promise<unknown>) {
+  const branchId = await resolveBranchId(req);
+  if (branchId === null) await change();
+  else await auditPersonal({ userId: req.user!.id, branchId }, change);
+}
 
 // ADMIN/SUPERADMIN may act on any contact regardless of who claimed it;
 // MANAGER is confined to contacts they claimed themselves.
@@ -80,6 +88,7 @@ export async function uploadBatchHandler(req: Request, res: Response) {
   // A manager's upload is their own base, served to them alone.
   const ownerId = req.user!.role === Role.MANAGER ? req.user!.id : null;
   const result = await createBatch(branchId, req.user!.id, fileName, rows, ownerId);
+  if (result.batch) await auditUpload({ userId: req.user!.id, branchId }, result.batch.id, result.added);
   // batch is null when every number was a duplicate — still a success (201),
   // the summary tells the manager nothing new was added.
   res.status(201).json({
@@ -110,7 +119,7 @@ export async function deleteBatchHandler(req: Request, res: Response) {
     return res.status(400).json({ error: "Выберите филиал" });
   }
   const id = Number(req.params.id);
-  const result = await deleteBatch(id, branchId);
+  const result = await auditBatch({ userId: req.user!.id, branchId }, id, () => deleteBatch(id, branchId));
   if (!result.ok) {
     return res.status(404).json({ error: "База не найдена" });
   }
@@ -126,7 +135,8 @@ export async function setBatchActiveHandler(req: Request, res: Response) {
   }
   const parsed = activeSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
-  const result = await setBatchActive(Number(req.params.id), branchId, parsed.data.active);
+  const id = Number(req.params.id);
+  const result = await auditBatch({ userId: req.user!.id, branchId }, id, () => setBatchActive(id, branchId, parsed.data.active));
   if (!result.ok) {
     if (result.error === "archived") return res.status(409).json({ error: "База в архиве — активировать её нельзя" });
     return res.status(404).json({ error: "База не найдена" });
@@ -143,7 +153,9 @@ export async function setCallWindowsHandler(req: Request, res: Response) {
   }
   const parsed = windowsSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
-  await setCallWindowsEnabled(branchId, parsed.data.enabled);
+  await auditQueueSwitch({ userId: req.user!.id, branchId }, "callWindowsEnabled", parsed.data.enabled, () =>
+    setCallWindowsEnabled(branchId, parsed.data.enabled)
+  );
   res.status(204).send();
 }
 
@@ -154,7 +166,9 @@ export async function setSkipNoLocationHandler(req: Request, res: Response) {
   }
   const parsed = windowsSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
-  await setSkipNoLocation(branchId, parsed.data.enabled);
+  await auditQueueSwitch({ userId: req.user!.id, branchId }, "skipNoLocation", parsed.data.enabled, () =>
+    setSkipNoLocation(branchId, parsed.data.enabled)
+  );
   res.status(204).send();
 }
 
@@ -167,7 +181,7 @@ export async function getMyOperatorHandler(req: Request, res: Response) {
 export async function setMyOperatorHandler(req: Request, res: Response) {
   const parsed = operatorSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Неизвестный оператор" });
-  await setPreferredOperator(req.user!.id, parsed.data.operator);
+  await personal(req, () => setPreferredOperator(req.user!.id, parsed.data.operator));
   res.status(204).send();
 }
 
@@ -180,7 +194,7 @@ export async function getMyDepositHandler(req: Request, res: Response) {
 export async function setMyDepositHandler(req: Request, res: Response) {
   const parsed = depositSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Проверьте вид депозита и сумму" });
-  await setDepositThreshold(req.user!.id, parsed.data.kind, parsed.data.min);
+  await personal(req, () => setDepositThreshold(req.user!.id, parsed.data.kind, parsed.data.min));
   res.status(204).send();
 }
 
@@ -193,7 +207,7 @@ export async function getMyMixHandler(req: Request, res: Response) {
 export async function setMyMixHandler(req: Request, res: Response) {
   const parsed = mixSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Укажите число от 0 до 100" });
-  await setSharedMix(req.user!.id, parsed.data.mix);
+  await personal(req, () => setSharedMix(req.user!.id, parsed.data.mix));
   res.status(204).send();
 }
 
@@ -210,7 +224,10 @@ export async function setMyBatchActiveHandler(req: Request, res: Response) {
   if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
   const parsed = activeSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
-  const result = await setBatchActive(Number(req.params.id), branchId, parsed.data.active, req.user!.id);
+  const id = Number(req.params.id);
+  const result = await auditBatch({ userId: req.user!.id, branchId }, id, () =>
+    setBatchActive(id, branchId, parsed.data.active, req.user!.id)
+  );
   if (!result.ok) {
     if (result.error === "archived") return res.status(409).json({ error: "База в архиве — включить её нельзя" });
     return res.status(404).json({ error: "База не найдена" });
@@ -221,7 +238,8 @@ export async function setMyBatchActiveHandler(req: Request, res: Response) {
 export async function deleteMyBatchHandler(req: Request, res: Response) {
   const branchId = await resolveBranchId(req);
   if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
-  const result = await deleteBatch(Number(req.params.id), branchId, req.user!.id);
+  const id = Number(req.params.id);
+  const result = await auditBatch({ userId: req.user!.id, branchId }, id, () => deleteBatch(id, branchId, req.user!.id));
   if (!result.ok) return res.status(404).json({ error: "База не найдена" });
   res.json(result);
 }
@@ -487,7 +505,10 @@ export async function setBatchBranchesHandler(req: Request, res: Response) {
   const branchId = await resolveBranchId(req);
   if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
   const allowed = (await listAccessibleBranches(req.user!)).map((b) => b.id);
-  const result = await setBatchBranches(Number(req.params.id), branchId, parsed.data.branchIds, allowed);
+  const id = Number(req.params.id);
+  const result = await auditBatch({ userId: req.user!.id, branchId }, id, () =>
+    setBatchBranches(id, branchId, parsed.data.branchIds, allowed)
+  );
   if (!result.ok) {
     return result.error === "not_found"
       ? res.status(404).json({ error: "База не найдена" })
@@ -508,7 +529,8 @@ export async function setBatchUsersHandler(req: Request, res: Response) {
   const branchId = await resolveBranchId(req);
   if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
   const allowed = (await listAccessibleBranches(req.user!)).map((b) => b.id);
-  const result = await setBatchUsers(Number(req.params.id), branchId, parsed.data, allowed);
+  const id = Number(req.params.id);
+  const result = await auditBatch({ userId: req.user!.id, branchId }, id, () => setBatchUsers(id, branchId, parsed.data, allowed));
   if (!result.ok) {
     return result.error === "not_found"
       ? res.status(404).json({ error: "База не найдена" })
@@ -556,14 +578,17 @@ export async function setRegionWeightHandler(req: Request, res: Response) {
   if (!parsed.success) return res.status(400).json({ error: "Проверьте поля формы" });
   const branchId = await resolveBranchId(req);
   if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
-  await setRegionWeight(branchId, parsed.data.region, parsed.data.weight);
+  const { region, weight } = parsed.data;
+  await auditRegionWeight({ userId: req.user!.id, branchId }, region, weight, DEFAULT_WEIGHT, () =>
+    setRegionWeight(branchId, region, weight)
+  );
   res.json({ ok: true });
 }
 
 export async function resetRegionWeightsHandler(req: Request, res: Response) {
   const branchId = await resolveBranchId(req);
   if (branchId === null) return res.status(400).json({ error: "Выберите филиал" });
-  await resetRegionWeights(branchId);
+  await auditRegionReset({ userId: req.user!.id, branchId }, DEFAULT_WEIGHT, () => resetRegionWeights(branchId));
   res.json({ ok: true });
 }
 

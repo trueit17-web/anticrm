@@ -457,8 +457,8 @@ model AppealHistory {
 // so "Журнал изменений" in Админка reads the same way.
 model AdminChangeLog {
   id          Int    @id @default(autoincrement())
-  // "user" | "branch" — kept as a plain string rather than a relation since
-  // a single log spans multiple unrelated entity tables.
+  // "user" | "branch" | "batch" | "region" | "queue" | "personal" — a plain
+  // string rather than a relation since one log spans unrelated tables.
   entityType  String
   entityId    Int
   // Snapshot of the entity's own display name at change time — survives a
@@ -474,6 +474,8 @@ model AdminChangeLog {
   newValue   String?
 
   changedAt DateTime @default(now())
+  // Where a Прозвон change was made; null for user/branch entries.
+  branchId  Int?
 
   @@index([entityType, entityId])
   @@index([changedAt])

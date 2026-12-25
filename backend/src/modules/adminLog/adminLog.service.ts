@@ -1,7 +1,8 @@
 import { Prisma, Role } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 
-export type AdminLogEntityType = "user" | "branch";
+export const ENTITY_TYPES = ["user", "branch", "batch", "region", "queue", "personal"] as const;
+export type AdminLogEntityType = (typeof ENTITY_TYPES)[number];
 
 function resolveDisplayValue(value: unknown): string | null {
   if (typeof value === "boolean") return value ? "Да" : "Нет";
@@ -23,7 +24,8 @@ export async function recordAdminChange(
   changes: Record<string, unknown>,
   changedById: number,
   fieldLabels: Record<string, string>,
-  secretFields: Set<string> = new Set()
+  secretFields: Set<string> = new Set(),
+  branchId: number | null = null
 ): Promise<void> {
   const rows: Prisma.AdminChangeLogCreateManyInput[] = [];
   for (const field of Object.keys(changes)) {
@@ -40,6 +42,7 @@ export async function recordAdminChange(
       entityType,
       entityId,
       entityLabel,
+      branchId,
       changedById,
       field,
       fieldLabel: fieldLabels[field] ?? field,
@@ -79,13 +82,18 @@ export async function listAdminChangeLog(
     where.OR = [
       { entityType: "branch", entityId: { in: branchIds } },
       { entityType: "user", entityId: { in: userIds } },
+      // The Прозвон entries carry the branch they were made in.
+      { branchId: { in: branchIds } },
     ];
   }
 
-  return prisma.adminChangeLog.findMany({
+  const entries = await prisma.adminChangeLog.findMany({
     where,
     include: { changedBy: { select: { id: true, fullName: true } } },
     orderBy: { changedAt: "desc" },
     take: limit,
   });
+  const branches = await prisma.branch.findMany({ select: { id: true, name: true } });
+  const names = new Map(branches.map((b) => [b.id, b.name]));
+  return entries.map((e) => ({ ...e, branchName: e.branchId === null ? null : (names.get(e.branchId) ?? null) }));
 }
