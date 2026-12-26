@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Проверка телефонии</title>
+<style>
+  body { font: 16px system-ui, sans-serif; max-width: 420px; margin: 32px auto; padding: 0 16px; }
+  input, button { font: inherit; padding: 8px; box-sizing: border-box; }
+  input { width: 100%; margin-bottom: 8px; }
+  button { margin-right: 8px; }
+  #log { white-space: pre-wrap; background: #f3f3f3; padding: 8px; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Проверка телефонии</h1>
+<input id="name" placeholder="Имя из accounts.txt">
+<input id="password" type="password" placeholder="WEB_PASSWORD">
+<button id="connect">Подключить</button>
+<hr>
+<input id="number" placeholder="Номер, как набираете в MicroSIP" inputmode="tel">
+<button id="call" disabled>Позвонить</button>
+<button id="hangup" disabled>Сбросить</button>
+<audio id="audio" autoplay></audio>
+<div id="log"></div>
+
+<script type="module">
+  import JsSIP from "https://cdn.jsdelivr.net/npm/jssip@3.10.1/+esm";
+
+  const $ = (id) => document.getElementById(id);
+  const log = (text) => { $("log").textContent += new Date().toLocaleTimeString() + "  " + text + "\n"; };
+  let ua = null;
+  let session = null;
+
+  const idle = () => { session = null; $("call").disabled = !ua?.isRegistered(); $("hangup").disabled = true; };
+
+  $("connect").onclick = () => {
+    ua?.stop();
+    ua = new JsSIP.UA({
+      sockets: [new JsSIP.WebSocketInterface(`wss://${location.host}/ws`)],
+      uri: `sip:${$("name").value.trim()}@${location.hostname}`,
+      password: $("password").value,
+      session_timers: false,
+    });
+    ua.on("registered", () => { log("Подключено к вашему серверу"); idle(); });
+    ua.on("registrationFailed", (e) => log("Не подключилось: " + e.cause));
+    ua.on("disconnected", () => log("Связь с сервером потеряна"));
+    ua.start();
+  };
+
+  $("call").onclick = () => {
+    const number = $("number").value.replace(/[^+0-9]/g, "");
+    if (!number) return;
+    session = ua.call(`sip:${number}@${location.hostname}`, {
+      mediaConstraints: { audio: true, video: false },
+      pcConfig: { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] },
+    });
+    $("call").disabled = true;
+    $("hangup").disabled = false;
+    log("Набираю " + number);
+    session.connection.addEventListener("track", (e) => { $("audio").srcObject = e.streams[0]; });
+    session.on("progress", () => log("Гудки"));
+    session.on("confirmed", () => log("Разговор"));
+    session.on("ended", (e) => { log("Звонок завершён: " + e.cause); idle(); });
+    session.on("failed", (e) => { log("Звонок не состоялся: " + e.cause); idle(); });
+  };
+
+  $("hangup").onclick = () => session?.terminate();
+</script>
+</body>
+</html>

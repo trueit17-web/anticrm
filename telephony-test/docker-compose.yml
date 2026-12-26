@@ -1,0 +1,31 @@
+# Пробное подключение телефонии. Отдельный проект, CRM и базу не трогает.
+# Инструкция: README.md
+name: telephony-test
+
+services:
+  asterisk:
+    build: ./asterisk
+    # host-сеть: иначе Docker ломает адреса в SIP и голосовом трафике
+    network_mode: host
+    environment:
+      PUBLIC_IP: ${PUBLIC_IP:?укажите PUBLIC_IP в .env}
+      WEB_PASSWORD: ${WEB_PASSWORD:?укажите WEB_PASSWORD в .env}
+    volumes:
+      - ./accounts.txt:/etc/telephony/accounts.txt:ro
+      - ./recordings:/var/spool/asterisk/monitor
+
+  web:
+    image: nginx:alpine
+    network_mode: host
+    environment:
+      DOMAIN: ${DOMAIN:?укажите DOMAIN в .env}
+    volumes:
+      - ./web/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./web/index.html:/usr/share/nginx/html/index.html:ro
+      # сертификат CRM, только чтение
+      - certs:/etc/letsencrypt:ro
+
+volumes:
+  certs:
+    external: true
+    name: ${CERT_VOLUME:?укажите CERT_VOLUME в .env}
