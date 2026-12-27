@@ -4486,3 +4486,26 @@ body:has(.newyear-show) .newyear-snow-toggle { left: 124px; }
   .newyear-snow-toggle { left: 100px; bottom: 74px; }
   body:has(.newyear-tree) .page { padding-bottom: 180px; }
 }
+
+/* Browser phone */
+.softphone-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1200;
+  max-width: 340px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+.softphone-call { display: grid; gap: 6px; }
+.softphone-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.softphone-keypad { display: grid; grid-template-columns: repeat(3, 56px); gap: 6px; }
+.telephony-form { display: grid; gap: 10px; width: min(360px, 100%); margin: 10px 0 16px; }
+.telephony-form label { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.telephony-check { display: flex; flex-direction: row; align-items: center; gap: 8px; margin-bottom: 10px; }
+.telephony-check input { width: auto; }
+.telephony-scroll { overflow-x: auto; }
+.telephony-scroll audio { max-width: 240px; }

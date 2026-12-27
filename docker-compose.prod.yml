@@ -39,6 +39,7 @@ services:
       DADATA_SECRET_KEY: ${DADATA_SECRET_KEY:-}
     volumes:
       - uploads_data:/app/uploads
+      - telephony_data:/telephony
     # Intentionally no `ports:` — only the frontend/nginx container talks to the API.
 
   frontend:
@@ -52,6 +53,9 @@ services:
       - backend
     environment:
       DOMAIN: ${DOMAIN}
+    extra_hosts:
+      # nginx reaches Asterisk, which runs in the host's network
+      - "host.docker.internal:host-gateway"
     ports:
       - "80:80"
       - "443:443"
@@ -76,7 +80,20 @@ services:
       - certbot_certs:/etc/letsencrypt
       - certbot_webroot:/var/www/certbot
 
+  # Softphone. Optional: started only with COMPOSE_PROFILES=telephony in .env
+  # (see telephony/README.md).
+  asterisk:
+    profiles: ["telephony"]
+    build: ./telephony
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      PUBLIC_IP: ${PUBLIC_IP:-}
+    volumes:
+      - telephony_data:/telephony
+
 volumes:
+  telephony_data:
   db_data:
   certbot_certs:
   certbot_webroot:

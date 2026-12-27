@@ -133,6 +133,19 @@ async function upload<T>(path: string, formData: FormData): Promise<T> {
   return body as T;
 }
 
+// A file behind the auth header, for showing on the page (call recordings).
+async function blob(path: string): Promise<Blob> {
+  const token = getToken();
+  const res = await fetch(`${API_URL}${withBranchParam(path)}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, body.error ?? "Ошибка запроса");
+  }
+  return res.blob();
+}
+
 // For endpoints that return a file instead of JSON (e.g. CSV export) — the
 // request still needs the auth header, so a plain <a href> can't be used.
 async function download(path: string, filename: string): Promise<void> {
@@ -167,4 +180,5 @@ export const api = {
   delete: <T>(path: string, options?: RequestInit) => request<T>(path, { ...options, method: "DELETE" }),
   upload,
   download,
+  blob,
 };

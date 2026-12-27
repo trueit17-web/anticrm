@@ -48,6 +48,15 @@ server {
         proxy_set_header Host $host;
     }
 
+    # The softphone's WebSocket to Asterisk (502 while telephony isn't installed).
+    location = /sip-ws {
+        proxy_pass http://host.docker.internal:8088/ws;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 1h;
+    }
+
     location / {
         try_files $uri /index.html;
     }

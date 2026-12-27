@@ -1,5 +1,6 @@
 import { ChangeEvent, Fragment, FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { BranchTelephonySection, MyTelephonySection } from "../components/TelephonySection";
 import { useAuth } from "../auth/AuthContext";
 import { api, ApiError, getActiveBranchId } from "../api/client";
 import { Branch, Contact, ContactBatch, RegionSummaryGroup } from "../types";
@@ -1049,13 +1050,14 @@ function ManagerBasesSection() {
 // Page
 // ---------------------------------------------------------------------------
 
-type ContactsTab = "bases" | "personal" | "live" | "regions";
+type ContactsTab = "bases" | "personal" | "live" | "regions" | "phone";
 
 const CONTACTS_TABS: [ContactsTab, string][] = [
   ["bases", "Базы"],
   ["personal", "Личные базы"],
   ["live", "Сейчас звонят"],
   ["regions", "Частота регионов"],
+  ["phone", "Телефония"],
 ];
 
 export function ContactsPage() {
@@ -1176,6 +1178,7 @@ export function ContactsPage() {
               )}
               {tab === "personal" && <ManagerBasesSection />}
               {tab === "live" && <LiveCalls />}
+              {tab === "phone" && <BranchTelephonySection me={user} />}
               {tab === "regions" && (
                 <div className="contacts-regions">
                   <RegionWeights />
@@ -1186,6 +1189,7 @@ export function ContactsPage() {
           ) : (
             <>
               <OwnBasesSection />
+              <MyTelephonySection />
               <p className="own-bases-card">Звонки выдаются по кнопке «Звонить!» на странице трубок.</p>
             </>
           )}

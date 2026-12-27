@@ -12,6 +12,8 @@ import { IconMiniplayer, IconMiniplayerExit, IconPhone, IconX } from "./icons";
 import { canDetach, openDetachedWindow } from "../lib/detachedWindow";
 import { CopyButton } from "./CopyButton";
 import { POSTPONED_EVENT } from "./PostponedContacts";
+import { dialNumber, useSoftphone } from "../lib/softphone";
+import { CallControls } from "./Softphone";
 
 // "Звонить!" — grabs the next contact off the shared queue and shows it as
 // a single-contact card instead of sending the manager to the queue list.
@@ -57,10 +59,19 @@ export function CallCardModal({
   // Leaving the card (or the page it's on) takes the window with it.
   useEffect(() => () => floatingRef.current?.close(), []);
 
+  // With the browser phone signed in the number is dialled right here;
+  // otherwise the tel: link goes to the desktop phone (MicroSIP).
+  const softphone = useSoftphone();
+
   // A link followed inside the floating window closes that window, a tel: one
   // included — so from there the call is started by the CRM tab instead.
   function dial(e: MouseEvent<HTMLAnchorElement>, phone: string) {
     setCalledPhone(phone);
+    if (softphone.connected && softphone.pbx) {
+      e.preventDefault();
+      dialNumber(phone, contact?.fullName ? formatName(contact.fullName) : null);
+      return;
+    }
     if (!floating) return;
     e.preventDefault();
     const link = document.createElement("a");
@@ -437,6 +448,8 @@ export function CallCardModal({
               </div>
             )}
             <p className="muted call-card-operator">{detectMobileOperator(mainPhone)}</p>
+            <CallControls />
+            {softphone.message && <p className="error-text">{softphone.message}</p>}
 
             <div className="form-grid">
               <label className="span-2">

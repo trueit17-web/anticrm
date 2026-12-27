@@ -15,6 +15,7 @@ import { walletRouter } from "./modules/wallet/wallet.routes";
 import { petRouter } from "./modules/pet/pet.routes";
 import { innRouter } from "./modules/inn/inn.routes";
 import { adminLogRouter } from "./modules/adminLog/adminLog.routes";
+import { telephonyRouter } from "./modules/telephony/telephony.routes";
 
 export const app = express();
 
@@ -53,6 +54,7 @@ app.use("/api/wallet", walletRouter);
 app.use("/api/pet", petRouter);
 app.use("/api/inn", innRouter);
 app.use("/api/admin-log", adminLogRouter);
+app.use("/api/telephony", telephonyRouter);
 
 app.use((req: Request, res: Response) => {
   res.status(404).json({ error: "Не найдено" });

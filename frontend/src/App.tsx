@@ -9,6 +9,7 @@ import { ContactsPage } from "./pages/ContactsPage";
 import { ChangelogPage } from "./pages/ChangelogPage";
 import { GlobalCallbackReminder } from "./components/pet/GlobalCallbackReminder";
 import { NewYearTree } from "./components/NewYearTree";
+import { Softphone } from "./components/Softphone";
 
 export function App() {
   return (
@@ -59,6 +60,7 @@ export function App() {
       </Routes>
       <GlobalCallbackReminder />
       <NewYearTree />
+      <Softphone />
     </AuthProvider>
   );
 }

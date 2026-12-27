@@ -85,6 +85,10 @@ model Branch {
   // wallets (WalletSource) from Tronscan and shows them, grouped by
   // recipient, in the statistics.
   walletCountEnabled Boolean @default(false)
+  // Built-in browser softphone: managers with a PBX account call from the CRM.
+  softphoneEnabled Boolean @default(false)
+  // How long call recordings are kept.
+  recordingDays    Int     @default(30)
   // Per-branch Tronscan API key (TRON-PRO-API-KEY) for the "Считать кош"
   // lookups — lifts the anonymous rate limit. Secret: write-only, never
   // returned to the client (only a "is it set" flag). Falls back to the
@@ -631,4 +635,40 @@ model AddressCleanCache {
   hash      String   @id
   result    String?
   createdAt DateTime @default(now())
+}
+
+// A PBX account the softphone signs in with. userId 0 = the branch's defaults
+// for everyone (server, and optionally one shared login). Empty fields of a
+// user's own row fall back to those defaults.
+model TelephonyAccount {
+  id        Int      @id @default(autoincrement())
+  branchId  Int
+  userId    Int      @default(0)
+  server    String   @default("")
+  transport String   @default("udp")
+  login     String   @default("")
+  // AES-GCM, see telephony.service.ts. Empty = not set.
+  secret    String   @default("")
+  updatedAt DateTime @updatedAt
+
+  @@unique([branchId, userId])
+}
+
+model CallRecord {
+  id        Int      @id @default(autoincrement())
+  // Asterisk's unique id of the call.
+  uid       String   @unique
+  branchId  Int
+  userId    Int
+  direction String // "in" | "out"
+  phone     String
+  contactId Int?
+  startedAt DateTime
+  seconds   Int      @default(0)
+  answered  Boolean  @default(false)
+  // File name in the recordings folder; null = nothing to play.
+  recording String?
+
+  @@index([branchId, startedAt])
+  @@index([userId, startedAt])
 }
