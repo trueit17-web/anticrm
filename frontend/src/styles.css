@@ -4517,3 +4517,21 @@ body:has(.newyear-show) .newyear-snow-toggle { left: 124px; }
 .admin-columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
 .admin-columns > section { margin: 0; min-width: 300px; padding: 14px 16px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; }
 .admin-columns > section h2 { color: var(--text); text-shadow: none; }
+
+.softphone-fab {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1200;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+}
+.softphone-panel { bottom: 80px; max-height: calc(100vh - 100px); overflow-y: auto; }
+.softphone-dialer { display: grid; gap: 10px; width: 230px; }
+.softphone-dialer .softphone-keypad { grid-template-columns: repeat(3, 1fr); }

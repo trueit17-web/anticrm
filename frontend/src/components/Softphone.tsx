@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import {
   answerCall,
   clearSoftphoneMessage,
   connectSoftphone,
+  dialNumber,
   disconnectSoftphone,
   hangUp,
   sendDigit,
@@ -15,6 +16,7 @@ import {
   toggleMute,
   useSoftphone,
 } from "../lib/softphone";
+import { IconPhone } from "./icons";
 
 // Fired after telephony settings change, so the phone signs in at once.
 export const SOFTPHONE_REFRESH = "softphone:refresh";
@@ -89,12 +91,74 @@ export function CallControls() {
   );
 }
 
+// Any number, typed or pasted: through the browser phone when a telephony is
+// connected, otherwise handed to the desktop one (MicroSIP).
+function Dialer({ onCalled }: { onCalled: () => void }) {
+  const { connected, lines } = useSoftphone();
+  const [number, setNumber] = useState("");
+  const ready = connected ? lines.filter((l) => l.registered) : [];
+  // «8 (900) 123-45-67» and the like: only what can be dialled is kept.
+  const digits = number.replace(/[^0-9*#]/g, "");
+
+  function call(lineKey: string) {
+    if (!digits) return;
+    dialNumber(number.trim(), null, lineKey);
+    setNumber("");
+    onCalled();
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (ready.length) call(ready[0].key);
+    else if (digits) window.location.href = `tel:${digits}`;
+  }
+
+  return (
+    <form className="softphone-dialer" onSubmit={submit}>
+      <input
+        type="tel"
+        value={number}
+        onChange={(e) => setNumber(e.target.value.replace(/[^0-9+*#()\s.-]/g, ""))}
+        placeholder="Номер телефона"
+        aria-label="Номер телефона"
+        maxLength={30}
+        autoFocus
+      />
+      <div className="softphone-keypad">
+        {"123456789*0#".split("").map((d) => (
+          <button key={d} type="button" className="secondary" onClick={() => setNumber((n) => n + d)}>
+            {d}
+          </button>
+        ))}
+      </div>
+      <div className="softphone-buttons">
+        {ready.length === 0 && (
+          <button type="submit" className="btn-save" disabled={!digits}>
+            Позвонить через MicroSIP
+          </button>
+        )}
+        {ready.map((l) => (
+          <button key={l.key} type="button" className="btn-save" disabled={!digits} onClick={() => call(l.key)}>
+            {ready.length > 1 ? l.name : "Позвонить"}
+          </button>
+        ))}
+        <button type="button" className="secondary" disabled={!number} onClick={() => setNumber((n) => n.slice(0, -1))}>
+          Стереть
+        </button>
+      </div>
+    </form>
+  );
+}
+
 // Signs the user's phone in wherever they are in the CRM, so incoming calls
 // ring on any page.
 export function Softphone() {
   const { user } = useAuth();
   const { call, message } = useSoftphone();
   const canCall = !!user && user.role !== "USER";
+  // The branch has «Прозвон» switched on (otherwise the request below is refused).
+  const [available, setAvailable] = useState(false);
+  const [dialing, setDialing] = useState(false);
 
   useEffect(() => {
     if (!canCall) return;
@@ -104,6 +168,7 @@ export function Softphone() {
         .get<{ sip: { user: string; password: string } | null; lines?: SoftphoneLine[] }>("/telephony/me")
         .then((res) => {
           if (!alive) return;
+          setAvailable(true);
           if (res.sip) {
             connectSoftphone(res.sip.user, res.sip.password);
             setLines(res.lines ?? []);
@@ -116,6 +181,8 @@ export function Softphone() {
     window.addEventListener(SOFTPHONE_REFRESH, refresh);
     return () => {
       alive = false;
+      setAvailable(false);
+      setDialing(false);
       window.clearInterval(timer);
       window.removeEventListener(SOFTPHONE_REFRESH, refresh);
       disconnectSoftphone();
@@ -131,20 +198,41 @@ export function Softphone() {
       .catch(() => {});
   }, [incomingPhone]);
 
-  if (!canCall || (!call && !message)) return null;
+  if (!canCall || (!available && !call && !message)) return null;
 
   return (
-    <div className="softphone-panel" role="status">
-      {call ? (
-        <CallControls />
-      ) : (
-        <div className="softphone-buttons">
-          <span className="error-text">{message}</span>
-          <button type="button" className="secondary" onClick={clearSoftphoneMessage}>
-            Закрыть
-          </button>
+    <>
+      {(call || message || dialing) && (
+        <div className="softphone-panel" role="status">
+          {call ? (
+            <CallControls />
+          ) : (
+            <>
+              {message && (
+                <div className="softphone-buttons">
+                  <span className="error-text">{message}</span>
+                  <button type="button" className="secondary" onClick={clearSoftphoneMessage}>
+                    Закрыть
+                  </button>
+                </div>
+              )}
+              {dialing && <Dialer onCalled={() => setDialing(false)} />}
+            </>
+          )}
         </div>
       )}
-    </div>
+      {available && (
+        <button
+          type="button"
+          className="softphone-fab"
+          onClick={() => setDialing((v) => !v)}
+          title="Номеронабиратель"
+          aria-label="Номеронабиратель"
+          aria-expanded={dialing}
+        >
+          <IconPhone width={22} height={22} />
+        </button>
+      )}
+    </>
   );
 }
