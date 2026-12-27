@@ -13,7 +13,9 @@ import {
   updateSocialFundOffice,
 } from "./socialFundOffices.service";
 import { resolveBranchId } from "../../utils/branchScope";
-import { getTwogisApiKey } from "../branches/branches.service";
+import { getGeocoder, getTwogisApiKey } from "../branches/branches.service";
+import { geocodeOsm } from "../../utils/nominatimGeocode";
+import { geocode } from "../../utils/twogisGeocode";
 
 export async function listSocialFundOfficesHandler(_req: Request, res: Response) {
   const offices = await listSocialFundOffices();
@@ -100,14 +102,24 @@ const lookupSchema = z.object({
   cell: z.string().max(600).optional(),
 });
 
+async function branchGeocoder(branchId: number) {
+  if ((await getGeocoder(branchId)) === "nominatim") return { by: "osm" as const, geocode: geocodeOsm };
+  const key = await getTwogisApiKey(branchId);
+  return key ? { by: "2gis" as const, geocode: (address: string) => geocode(address, key) } : null;
+}
+
 export async function lookupSocialFundOfficeHandler(req: Request, res: Response) {
   const parsed = lookupSchema.safeParse(req.query);
   if (!parsed.success) {
     return res.status(400).json({ error: "Укажите адрес или регион" });
   }
   const branchId = await resolveBranchId(req);
-  const twogisKey = branchId !== null ? await getTwogisApiKey(branchId) : null;
-  const result = await lookupSocialFundAddress(parsed.data.address ?? "", parsed.data.region, parsed.data.cell, twogisKey);
+  const result = await lookupSocialFundAddress(
+    parsed.data.address ?? "",
+    parsed.data.region,
+    parsed.data.cell,
+    branchId === null ? null : await branchGeocoder(branchId)
+  );
   res.json(result);
 }
 

@@ -62,3 +62,6 @@ docker compose -f docker-compose.prod.yml logs --tail=50 asterisk
 ```bash
 docker compose -f docker-compose.prod.yml --profile telephony stop asterisk
 ```
+
+Если у менеджера несколько телефоний (разные названия), в карточке звонка
+появляется отдельная кнопка вызова для каждой.

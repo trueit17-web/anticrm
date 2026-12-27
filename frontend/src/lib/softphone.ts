@@ -2,7 +2,16 @@
 import { useSyncExternalStore } from "react";
 import JsSIP from "jssip";
 
+export interface SoftphoneLine {
+  // Which telephony to dial through (see the dialplan).
+  key: string;
+  name: string;
+  registered: boolean;
+}
+
 export interface SoftphoneCall {
+  // The telephony's name, when there is more than one.
+  line: string | null;
   direction: "in" | "out";
   phone: string;
   name: string | null;
@@ -15,14 +24,14 @@ export interface SoftphoneCall {
 export interface SoftphoneState {
   // Signed in to the CRM's telephony server.
   connected: boolean;
-  // That server is signed in to the user's PBX account.
-  pbx: boolean;
+  // The user's telephonies and whether each PBX has accepted them.
+  lines: SoftphoneLine[];
   call: SoftphoneCall | null;
   // How the last call ended, when it failed.
   message: string | null;
 }
 
-let state: SoftphoneState = { connected: false, pbx: false, call: null, message: null };
+let state: SoftphoneState = { connected: false, lines: [], call: null, message: null };
 const listeners = new Set<() => void>();
 
 function set(change: Partial<SoftphoneState>) {
@@ -140,7 +149,7 @@ export function connectSoftphone(user: string, password: string) {
     startRinging();
     set({
       message: null,
-      call: { direction: "in", phone: s.remote_identity.uri.user, name: null, stage: "incoming", since: null, muted: false },
+      call: { line: lineName(s.remote_identity.display_name), direction: "in", phone: s.remote_identity.uri.user, name: null, stage: "incoming", since: null, muted: false },
     });
   });
   phone.start();
@@ -153,18 +162,19 @@ export function disconnectSoftphone() {
   ua = null;
   signedInAs = "";
   session = null;
-  set({ connected: false, pbx: false, call: null });
+  set({ connected: false, lines: [], call: null });
 }
 
-export const setPbxRegistered = (pbx: boolean) => set({ pbx });
+export const setLines = (lines: SoftphoneLine[]) => set({ lines });
+const lineName = (key: string) => (state.lines.length > 1 ? (state.lines.find((l) => l.key === key)?.name ?? null) : null);
 export const setCallerName = (name: string | null) => setCall({ name });
 export const clearSoftphoneMessage = () => set({ message: null });
 
-export function dialNumber(phone: string, name: string | null) {
+export function dialNumber(phone: string, name: string | null, lineKey: string) {
   const number = phone.replace(/[^0-9*#]/g, "");
   if (!ua || !number || session) return;
-  set({ message: null, call: { direction: "out", phone, name, stage: "calling", since: null, muted: false } });
-  const s = ua.call(`sip:${number}@${window.location.hostname}`, {
+  set({ message: null, call: { line: lineName(lineKey), direction: "out", phone, name, stage: "calling", since: null, muted: false } });
+  const s = ua.call(`sip:t${lineKey}${number}@${window.location.hostname}`, {
     mediaConstraints: { audio: true, video: false },
     pcConfig: ICE,
   });

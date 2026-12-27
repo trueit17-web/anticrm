@@ -37,6 +37,7 @@ services:
       SEED_SUPERADMIN_FULLNAME: ${SEED_SUPERADMIN_FULLNAME:-Super Admin}
       DADATA_API_KEY: ${DADATA_API_KEY:-}
       DADATA_SECRET_KEY: ${DADATA_SECRET_KEY:-}
+      NOMINATIM_URL: ${NOMINATIM_URL:-http://nominatim:8080}
     volumes:
       - uploads_data:/app/uploads
       - telephony_data:/telephony
@@ -92,7 +93,35 @@ services:
     volumes:
       - telephony_data:/telephony
 
+  # Own geocoder. Optional: started only with the "geocoding" profile in
+  # COMPOSE_PROFILES (see geocoding/README.md). The first start downloads and
+  # imports the map, which takes hours. No ports: only the backend reaches it.
+  nominatim:
+    profiles: ["geocoding"]
+    image: mediagis/nominatim:5.3
+    restart: unless-stopped
+    shm_size: "1gb"
+    # Short of memory, the kernel should drop this before the CRM.
+    oom_score_adj: 500
+    environment:
+      PBF_URL: ${GEO_PBF_URL:-https://download.geofabrik.de/russia-latest.osm.pbf}
+      IMPORT_STYLE: address
+      FREEZE: "true"
+      IMPORT_WIKIPEDIA: "false"
+      NOMINATIM_PASSWORD: ${NOMINATIM_PASSWORD:-internal-only}
+      # one core stays with the CRM during the import
+      THREADS: "3"
+      # the image's defaults are meant for far bigger machines
+      POSTGRES_SHARED_BUFFERS: 1GB
+      POSTGRES_MAINTENANCE_WORK_MEM: 1GB
+      POSTGRES_AUTOVACUUM_WORK_MEM: 512MB
+      POSTGRES_WORK_MEM: 32MB
+      POSTGRES_EFFECTIVE_CACHE_SIZE: 3GB
+    volumes:
+      - nominatim_data:/var/lib/postgresql/16/main
+
 volumes:
+  nominatim_data:
   telephony_data:
   db_data:
   certbot_certs:

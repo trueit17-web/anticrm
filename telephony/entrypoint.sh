@@ -109,6 +109,9 @@ watch() {
     if list=$(asterisk -rx "pjsip show registrations" 2>/dev/null); then
       printf '%s\n' "$list" > $D/registrations.txt
     fi
+    if list=$(asterisk -rx "pjsip show contacts" 2>/dev/null); then
+      printf '%s\n' "$list" > $D/contacts.txt
+    fi
   done
 }
 watch &

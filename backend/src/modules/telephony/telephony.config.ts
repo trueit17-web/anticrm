@@ -15,6 +15,10 @@ export interface SoftphoneUser {
 
 export const webUserName = (userId: number, branchId: number) => `u${userId}b${branchId}`;
 
+// What the browser dials: the telephony to go through, then the number.
+// "t" + 12 hex digits — none of them is a wildcard in a dialplan pattern.
+export const DIAL_PREFIX_LENGTH = 13;
+
 // Users with the very same account share one registration on the PBX. The
 // password is part of the key, so nobody joins an account by guessing its login.
 export const trunkKey = (u: Pick<SoftphoneUser, "server" | "transport" | "login" | "password">) =>
@@ -76,7 +80,14 @@ from_domain=${host}
 direct_media=no
 rtp_symmetric=yes
 force_rport=yes
-rewrite_contact=yes`
+rewrite_contact=yes
+
+; Only for the ping shown to admins. A separate address, so that a PBX which
+; ignores pings is never treated as unreachable for calls.
+[${id}-ping]
+type=aor
+contact=sip:${t.server}${uriParam}
+qualify_frequency=30`
     );
 
     // Incoming: rings everyone who shares this account.
@@ -87,7 +98,7 @@ rewrite_contact=yes`
 exten => h,1,NoOp()
 exten => _.,1,Set(CALLER=\${FILTER(+0-9,\${CALLERID(num)})})
  same => n,Set(CALLERID(num)=\${CALLER})
- same => n,Set(CALLERID(name)=)
+ same => n,Set(CALLERID(name)=${key})
  same => n,Set(CDR(userfield)=in:${t.branchId}:${t.userId}:\${CALLER})
  same => n,MixMonitor(\${UNIQUEID}.wav,b,/usr/local/bin/to-mp3 \${UNIQUEID})
  same => n,Dial(${ring},45)
@@ -95,11 +106,20 @@ exten => _.,1,Set(CALLER=\${FILTER(+0-9,\${CALLERID(num)})})
     );
   }
 
+  // One browser login per person, with a way out through each of their telephonies.
+  const people = new Map<string, { user: SoftphoneUser; keys: string[] }>();
   for (const [key, members] of trunks) {
     for (const u of members) {
       const name = webUserName(u.userId, u.branchId);
-      pjsip.push(
-        `
+      const person = people.get(name) ?? { user: u, keys: [] };
+      person.keys.push(key);
+      people.set(name, person);
+    }
+  }
+
+  for (const [name, { user, keys }] of people) {
+    pjsip.push(
+      `
 [${name}]
 type=endpoint
 context=out-${name}
@@ -114,24 +134,26 @@ direct_media=no
 type=auth
 auth_type=userpass
 username=${name}
-password=${esc(u.webPassword)}
+password=${esc(user.webPassword)}
 
 [${name}]
 type=aor
 max_contacts=1
 remove_existing=yes`
-      );
-      extensions.push(
-        `
-[out-${name}]
-exten => h,1,NoOp()
-exten => _[+*#0-9]!,1,Set(CALLERID(num)=${u.login})
- same => n,Set(CDR(userfield)=out:${u.branchId}:${u.userId}:\${FILTER(+0-9,\${EXTEN})})
+    );
+    const lines = keys.map((key) => {
+      const login = trunks.get(key)![0].login;
+      const number = `\${EXTEN:${DIAL_PREFIX_LENGTH}}`;
+      return `
+exten => _t${key}[+*#0-9]!,1,Set(CALLERID(num)=${login})
+ same => n,Set(CDR(userfield)=out:${user.branchId}:${user.userId}:\${FILTER(+0-9,${number})})
  same => n,MixMonitor(\${UNIQUEID}.wav,b,/usr/local/bin/to-mp3 \${UNIQUEID})
- same => n,Dial(PJSIP/\${EXTEN}@trunk-${key}-ep,60)
- same => n,Hangup()`
-      );
-    }
+ same => n,Dial(PJSIP/${number}@trunk-${key}-ep,60)
+ same => n,Hangup()`;
+    });
+    extensions.push(`
+[out-${name}]
+exten => h,1,NoOp()${lines.join("")}`);
   }
 
   return { pjsip: pjsip.join("\n") + "\n", extensions: extensions.join("\n") + "\n" };

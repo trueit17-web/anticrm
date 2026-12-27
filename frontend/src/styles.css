@@ -4509,3 +4509,11 @@ body:has(.newyear-show) .newyear-snow-toggle { left: 124px; }
 .telephony-check input { width: auto; }
 .telephony-scroll { overflow-x: auto; }
 .telephony-scroll audio { max-width: 240px; }
+
+.telephony-list { display: flex; flex-wrap: wrap; gap: 20px; }
+.call-card-lines { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.call-card-lines button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; }
+
+.admin-columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+.admin-columns > section { margin: 0; min-width: 300px; padding: 14px 16px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; }
+.admin-columns > section h2 { color: var(--text); text-shadow: none; }

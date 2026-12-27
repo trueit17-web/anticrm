@@ -11,6 +11,7 @@ const BRANCH_FIELD_LABELS: Record<string, string> = {
   dadataApiKey: "Ключ dadata",
   dadataSecretKey: "Секретный ключ dadata",
   twogisApiKey: "Ключ 2ГИС",
+  geocoder: "Геокодер",
 };
 
 // dadataApiKey is a secret — never select it into anything returned to a
@@ -25,6 +26,7 @@ const branchPublicSelect = {
   walletCountEnabled: true,
   petEnabled: true,
   innEnabled: true,
+  geocoder: true,
   createdAt: true,
 } satisfies Prisma.BranchSelect;
 
@@ -71,6 +73,7 @@ export async function updateBranch(
     dadataApiKey?: string | null;
     dadataSecretKey?: string | null;
     twogisApiKey?: string | null;
+    geocoder?: string;
   },
   changedById: number
 ) {
@@ -130,6 +133,11 @@ export async function getDadataApiKey(branchId: number): Promise<string | null> 
 export async function getTwogisApiKey(branchId: number): Promise<string | null> {
   const branch = await prisma.branch.findUnique({ where: { id: branchId }, select: { twogisApiKey: true } });
   return branch?.twogisApiKey?.trim() || null;
+}
+
+export async function getGeocoder(branchId: number): Promise<string> {
+  const branch = await prisma.branch.findUnique({ where: { id: branchId }, select: { geocoder: true } });
+  return branch?.geocoder ?? "2gis";
 }
 
 export async function getDadataSecretKey(branchId: number): Promise<string | null> {

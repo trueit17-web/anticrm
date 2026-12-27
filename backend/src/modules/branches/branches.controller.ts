@@ -35,6 +35,7 @@ const updateSchema = z.object({
   dadataApiKey: z.string().nullable().optional(),
   dadataSecretKey: z.string().nullable().optional(),
   twogisApiKey: z.string().nullable().optional(),
+  geocoder: z.enum(["2gis", "nominatim"]).optional(),
 });
 
 export async function updateBranchHandler(req: Request, res: Response) {

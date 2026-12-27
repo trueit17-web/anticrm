@@ -484,11 +484,6 @@ export function UsersManager() {
     await loadUsers();
   }
 
-  async function toggleUiVersion(u: UserSummary) {
-    await api.patch(`/users/${u.id}`, { uiVersion: u.uiVersion === "new" ? "old" : "new" });
-    await loadUsers();
-  }
-
   async function changeRole(u: UserSummary, newRole: Role) {
     if (u.role === "SUPERADMIN" && newRole !== "SUPERADMIN") {
       setDemoteTarget({ id: u.id, role: newRole });
@@ -564,7 +559,8 @@ export function UsersManager() {
               </tr>
             </thead>
             <tbody>
-              {users.map((u) => {
+              {/* Switched-off accounts go to the end; the order within each part stays. */}
+              {[...users].sort((a, b) => Number(b.active) - Number(a.active)).map((u) => {
                 if (editingId === u.id) {
                   return (
                     <EditUserRow
@@ -706,17 +702,6 @@ export function UsersManager() {
                             onChange={() => toggleExcludedFromStats(u)}
                           />
                           Скрыт из стат.
-                        </label>{" "}
-                        <label
-                          className="switch switch-sm"
-                          title={u.uiVersion === "new" ? "Новый интерфейс — нажмите, чтобы вернуть старый" : "Старый интерфейс — нажмите, чтобы включить новый"}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={u.uiVersion === "new"}
-                            onChange={() => toggleUiVersion(u)}
-                          />
-                          <span className="slider" />
                         </label>
                       </td>
                     </tr>

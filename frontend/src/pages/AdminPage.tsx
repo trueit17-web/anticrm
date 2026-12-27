@@ -210,7 +210,7 @@ function AppealsDeleteSection({ date }: { date: string }) {
   );
 }
 
-type AdminTab = "appeals" | OptionField | "users" | "branches" | "updates" | "wallet" | "pet" | "changelog";
+type AdminTab = "appeals" | "columns" | "users" | "branches" | "updates" | "wallet" | "pet" | "changelog";
 
 export function AdminPage() {
   const { user } = useAuth();
@@ -278,16 +278,13 @@ export function AdminPage() {
         >
           Трубки
         </button>
-        {FIELDS.map((field) => (
-          <button
-            key={field}
-            type="button"
-            className={`admin-tab${activeTab === field ? " admin-tab-active" : ""}`}
-            onClick={() => setActiveTab(field)}
-          >
-            {OPTION_FIELD_LABELS[field]}
-          </button>
-        ))}
+        <button
+          type="button"
+          className={`admin-tab${activeTab === "columns" ? " admin-tab-active" : ""}`}
+          onClick={() => setActiveTab("columns")}
+        >
+          Колонки таблицы
+        </button>
         {(user?.role === "ADMIN" || user?.role === "SUPERADMIN") && (
           <>
             <span className="admin-tabs-divider" aria-hidden="true" />
@@ -358,14 +355,14 @@ export function AdminPage() {
           <AdminChangeLogManager />
         ) : (
           <>
-            {loading && <p>Загрузка...</p>}
+            {loading && options.length === 0 && <p>Загрузка...</p>}
             {error && <p className="error-text">{error}</p>}
-            {!loading && !error && (
-              <OptionFieldEditor
-                field={activeTab}
-                options={options.filter((o) => o.field === activeTab)}
-                onChange={load}
-              />
+            {!error && (!loading || options.length > 0) && (
+              <div className="admin-columns">
+                {FIELDS.map((field) => (
+                  <OptionFieldEditor key={field} field={field} options={options.filter((o) => o.field === field)} onChange={load} />
+                ))}
+              </div>
             )}
           </>
         )}

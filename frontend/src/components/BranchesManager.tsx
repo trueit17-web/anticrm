@@ -22,6 +22,7 @@ function BranchRow({
   const [dadataSecretKey, setDadataSecretKey] = useState("");
   const [twogisApiKey, setTwogisApiKey] = useState("");
   const [clearTwogisKey, setClearTwogisKey] = useState(false);
+  const [geocoder, setGeocoder] = useState(branch.geocoder);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -30,8 +31,9 @@ function BranchRow({
     setError(null);
     setSaving(true);
     try {
-      const payload: { name: string; dadataApiKey?: string | null; dadataSecretKey?: string | null; twogisApiKey?: string | null } = {
+      const payload: { name: string; dadataApiKey?: string | null; dadataSecretKey?: string | null; twogisApiKey?: string | null; geocoder?: string } = {
         name,
+        geocoder,
       };
       if (clearTwogisKey) payload.twogisApiKey = null;
       else if (twogisApiKey.trim()) payload.twogisApiKey = twogisApiKey.trim();
@@ -90,6 +92,13 @@ function BranchRow({
             Удалить ключ 2ГИС
           </label>
         )}
+        <label className="toggle-inline">
+          Геокодер
+          <select value={geocoder} onChange={(e) => setGeocoder(e.target.value as Branch["geocoder"])}>
+            <option value="2gis">2ГИС</option>
+            <option value="nominatim">Свой сервер</option>
+          </select>
+        </label>
         <button type="submit" className="btn-save" disabled={saving}>
           <IconCheck width={15} height={15} />
           {saving ? "Сохранение..." : "Сохранить"}
@@ -114,7 +123,7 @@ function BranchRow({
         <a href="https://platform.2gis.ru" target="_blank" rel="noreferrer">
           platform.2gis.ru
         </a>
-        .
+        . «Свой сервер» бесплатен и ключа не требует, но адреса находит хуже.
       </p>
       {error && <p className="error-text">{error}</p>}
     </li>

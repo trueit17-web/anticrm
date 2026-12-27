@@ -9,8 +9,9 @@ import {
   hangUp,
   sendDigit,
   setCallerName,
-  setPbxRegistered,
+  setLines,
   SoftphoneCall,
+  SoftphoneLine,
   toggleMute,
   useSoftphone,
 } from "../lib/softphone";
@@ -53,6 +54,7 @@ export function CallControls() {
       </div>
       <div className="muted">
         {STAGES[call.stage]} {elapsed}
+        {call.line && ` · ${call.line}`}
       </div>
       <div className="softphone-buttons">
         {call.stage === "incoming" && (
@@ -99,12 +101,12 @@ export function Softphone() {
     let alive = true;
     const refresh = () => {
       api
-        .get<{ sip: { user: string; password: string } | null; registered?: boolean }>("/telephony/me")
+        .get<{ sip: { user: string; password: string } | null; lines?: SoftphoneLine[] }>("/telephony/me")
         .then((res) => {
           if (!alive) return;
           if (res.sip) {
             connectSoftphone(res.sip.user, res.sip.password);
-            setPbxRegistered(!!res.registered);
+            setLines(res.lines ?? []);
           } else disconnectSoftphone();
         })
         .catch(() => {});

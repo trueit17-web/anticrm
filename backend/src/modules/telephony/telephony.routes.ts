@@ -36,6 +36,8 @@ async function branchOf(req: Request): Promise<number> {
 }
 
 const accountSchema = z.object({
+  id: z.number().int().positive().optional(),
+  name: z.string().max(30).default(""),
   server: z.string().max(200).default(""),
   transport: z.enum(["udp", "tcp"]).default("udp"),
   login: z.string().max(64).default(""),
@@ -53,9 +55,9 @@ function parsed<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, body: unknown): 
   return result.data;
 }
 
-const userIdParam = (req: Request) => {
-  if (!/^\d+$/.test(req.params.userId)) throw new DomainError(400, "Некорректный менеджер");
-  return Number(req.params.userId);
+const numberParam = (req: Request, name: string) => {
+  if (!/^\d+$/.test(req.params[name])) throw new DomainError(400, "Некорректный запрос");
+  return Number(req.params[name]);
 };
 
 // The caller's own softphone.
@@ -68,8 +70,8 @@ telephonyRouter.put("/account", asyncHandler(async (req, res) => {
   await saveAccount(await branchOf(req), req.user!.id, parsed(accountSchema, req.body));
   res.status(204).end();
 }));
-telephonyRouter.delete("/account", asyncHandler(async (req, res) => {
-  await deleteAccount(await branchOf(req), req.user!.id);
+telephonyRouter.delete("/account/:id", asyncHandler(async (req, res) => {
+  await deleteAccount(await branchOf(req), req.user!.id, numberParam(req, "id"));
   res.status(204).end();
 }));
 
@@ -78,11 +80,11 @@ telephonyRouter.get("/accounts", admins, asyncHandler(async (req, res) => {
   res.json(await branchTelephony(await branchOf(req)));
 }));
 telephonyRouter.put("/accounts/:userId", admins, asyncHandler(async (req, res) => {
-  await saveAccount(await branchOf(req), userIdParam(req), parsed(accountSchema, req.body));
+  await saveAccount(await branchOf(req), numberParam(req, "userId"), parsed(accountSchema, req.body));
   res.status(204).end();
 }));
-telephonyRouter.delete("/accounts/:userId", admins, asyncHandler(async (req, res) => {
-  await deleteAccount(await branchOf(req), userIdParam(req));
+telephonyRouter.delete("/accounts/:userId/:id", admins, asyncHandler(async (req, res) => {
+  await deleteAccount(await branchOf(req), numberParam(req, "userId"), numberParam(req, "id"));
   res.status(204).end();
 }));
 telephonyRouter.patch("/settings", admins, asyncHandler(async (req, res) => {

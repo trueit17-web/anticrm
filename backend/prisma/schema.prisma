@@ -79,6 +79,9 @@ model Branch {
   // 2GIS key: with it the call card picks the СФР offices nearest by distance.
   // Write-only like the DaData ones.
   twogisApiKey    String?
+  // Which geocoder finds the nearest СФР: "2gis" (needs the key) or
+  // "nominatim" (our own server).
+  geocoder        String  @default("2gis")
 
   // SUPERADMIN-controlled toggle (Филиалы page) for the "Считать кош"
   // module — reads outgoing USDT TRC-20 transfers of the branch's source
@@ -303,10 +306,8 @@ model User {
   // When true, this user is hidden from the operator ranking on the
   // Statistics page (e.g. test/inactive accounts sitting at zero trubki).
   excludedFromStats Boolean @default(false)
-  // Personal choice between the classic and the new (rail-nav + dashboard)
-  // interface — set from the toggle on the Statistics page header. Affects
-  // only this account; defaults to the classic UI for everyone.
-  uiVersion    String   @default("old")
+  // Everyone uses the new interface; there is no switch back any more.
+  uiVersion    String   @default("new")
   // Carriers «Звонить!» hands out to this user; empty = all.
   callOperators String[] @default([])
   // «Прозвон», «Миксовать»: 0 = only the user's own bases are handed out, 100 =
@@ -644,6 +645,9 @@ model TelephonyAccount {
   id        Int      @id @default(autoincrement())
   branchId  Int
   userId    Int      @default(0)
+  // Several PBXs per person: this is the label on the call button. Rows with
+  // the same name (the shared one and a user's own) make up one telephony.
+  name      String   @default("")
   server    String   @default("")
   transport String   @default("udp")
   login     String   @default("")
@@ -651,7 +655,7 @@ model TelephonyAccount {
   secret    String   @default("")
   updatedAt DateTime @updatedAt
 
-  @@unique([branchId, userId])
+  @@unique([branchId, userId, name])
 }
 
 model CallRecord {

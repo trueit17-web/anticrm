@@ -62,14 +62,16 @@ export function CallCardModal({
   // With the browser phone signed in the number is dialled right here;
   // otherwise the tel: link goes to the desktop phone (MicroSIP).
   const softphone = useSoftphone();
+  const lines = softphone.connected ? softphone.lines : [];
+  const readyLine = lines.find((l) => l.registered);
 
   // A link followed inside the floating window closes that window, a tel: one
   // included — so from there the call is started by the CRM tab instead.
   function dial(e: MouseEvent<HTMLAnchorElement>, phone: string) {
     setCalledPhone(phone);
-    if (softphone.connected && softphone.pbx) {
+    if (readyLine) {
       e.preventDefault();
-      dialNumber(phone, contact?.fullName ? formatName(contact.fullName) : null);
+      callThrough(phone, readyLine.key);
       return;
     }
     if (!floating) return;
@@ -78,6 +80,30 @@ export function CallCardModal({
     link.href = telHref(phone);
     link.click();
   }
+
+  function callThrough(phone: string, lineKey: string) {
+    setCalledPhone(phone);
+    dialNumber(phone, contact?.fullName ? formatName(contact.fullName) : null, lineKey);
+  }
+
+  // With several telephonies the manager picks which one to call from.
+  const lineButtons = (phone: string) =>
+    lines.length > 1 && (
+      <span className="call-card-lines">
+        {lines.map((l) => (
+          <button
+            key={l.key}
+            type="button"
+            className="btn-save"
+            disabled={!l.registered || !!softphone.call}
+            title={l.registered ? `Позвонить через «${l.name}»` : "Нет связи с этой телефонией"}
+            onClick={() => callThrough(phone, l.key)}
+          >
+            <IconPhone width={14} height={14} /> {l.name}
+          </button>
+        ))}
+      </span>
+    );
 
   async function detach() {
     try {
@@ -105,7 +131,7 @@ export function CallCardModal({
   const [sfrAddress, setSfrAddress] = useState<string | null>(null);
   // Further offices in the same town / district, and how the match was made.
   const [sfrOthers, setSfrOthers] = useState<string[]>([]);
-  const [sfrBy, setSfrBy] = useState<"city" | "district" | "2gis" | null>(null);
+  const [sfrBy, setSfrBy] = useState<"city" | "district" | "2gis" | "osm" | null>(null);
   // Distances, when 2GIS picked the offices.
   const [sfrNearest, setSfrNearest] = useState<{ address: string; km: number }[]>([]);
   const [cleanedAddress, setCleanedAddress] = useState<string | null>(null);
@@ -157,7 +183,7 @@ export function CallCardModal({
       .get<{
         address: string | null;
         others?: string[];
-        by?: "city" | "district" | "2gis";
+        by?: "city" | "district" | "2gis" | "osm";
         nearest?: { address: string; km: number }[];
       }>(
         `/contacts/social-fund-offices/lookup?address=${encodeURIComponent(address)}${regionParam}${cellParam}`,
@@ -424,16 +450,19 @@ export function CallCardModal({
           <>
             <div className="call-card-phone">
               <span className="call-card-phone-value">{mainPhone}</span>
-              <a
-                className="call-icon"
-                href={telHref(mainPhone)}
-                title="Позвонить"
-                aria-label="Позвонить"
-                onClick={(e) => dial(e, mainPhone)}
-              >
-                <IconPhone />
-              </a>
+              {lines.length < 2 && (
+                <a
+                  className="call-icon"
+                  href={telHref(mainPhone)}
+                  title="Позвонить"
+                  aria-label="Позвонить"
+                  onClick={(e) => dial(e, mainPhone)}
+                >
+                  <IconPhone />
+                </a>
+              )}
               <CopyButton text={mainPhone} label="Скопировать номер" />
+              {lineButtons(mainPhone)}
             </div>
             {otherPhones.length > 0 && (
               <div className="call-card-extra-phones">
@@ -443,6 +472,7 @@ export function CallCardModal({
                       {p}
                     </a>
                     <CopyButton text={p} label="Скопировать номер" />
+                    {lineButtons(p)}
                   </span>
                 ))}
               </div>
@@ -496,8 +526,8 @@ export function CallCardModal({
                               <>
                                 <CopyButton text={sfrAddress} label="Скопировать адрес СФР" />
                                 <span className="muted">
-                                  {sfrBy === "2gis"
-                                    ? ` (2ГИС) — ${sfrNearest[0]?.km.toLocaleString("ru-RU")} км`
+                                  {sfrBy === "2gis" || sfrBy === "osm"
+                                    ? `${sfrBy === "2gis" ? " (2ГИС)" : ""} — ${sfrNearest[0]?.km.toLocaleString("ru-RU")} км`
                                     : sfrBy === "city"
                                       ? ""
                                       : sfrBy === "district"
@@ -511,7 +541,8 @@ export function CallCardModal({
                                 <summary>Другие отделения: {sfrNearest.length - 1}</summary>
                                 {sfrNearest.slice(1).map((o) => (
                                   <div key={o.address}>
-                                    {o.address} (2ГИС) — {o.km.toLocaleString("ru-RU")} км
+                                    {o.address}
+                                    {sfrBy === "2gis" ? " (2ГИС)" : ""} — {o.km.toLocaleString("ru-RU")} км
                                   </div>
                                 ))}
                               </details>

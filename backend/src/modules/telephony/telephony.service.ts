@@ -46,7 +46,7 @@ function decrypt(stored: string): string {
 const webPassword = (userId: number, branchId: number) =>
   crypto.createHmac("sha256", env.jwtSecret).update(`sip:${userId}:${branchId}`).digest("hex").slice(0, 32);
 
-type Row = { server: string; transport: string; login: string; secret: string };
+type Row = { id: number; userId: number; name: string; server: string; transport: string; login: string; secret: string };
 
 // A user's own fields win, empty ones come from the branch's «для всех».
 export function effectiveAccount(own: Row | undefined, shared: Row | undefined) {
@@ -58,15 +58,31 @@ export function effectiveAccount(own: Row | undefined, shared: Row | undefined) 
   return server && login && password ? { server, transport, login, password } : null;
 }
 
+// The telephonies one person can call through: each name among the shared rows
+// and their own.
+export function linesFor(rows: Row[], userId: number) {
+  const shared = rows.filter((r) => r.userId === 0);
+  const own = rows.filter((r) => r.userId === userId);
+  const names = [...new Set([...shared, ...own].map((r) => r.name))].sort((a, b) => a.localeCompare(b, "ru"));
+  const lines = new Map<string, { key: string; name: string; account: NonNullable<ReturnType<typeof effectiveAccount>> }>();
+  for (const name of names) {
+    const account = effectiveAccount(own.find((r) => r.name === name), shared.find((r) => r.name === name));
+    if (!account) continue;
+    const key = trunkKey(account);
+    if (!lines.has(key)) lines.set(key, { key, name: name || account.server, account });
+  }
+  return [...lines.values()];
+}
+
 async function softphoneUsers(): Promise<SoftphoneUser[]> {
   const branches = await prisma.branch.findMany({ where: { softphoneEnabled: true }, select: { id: true } });
   const result: SoftphoneUser[] = [];
   for (const { id: branchId } of branches) {
     const rows = await prisma.telephonyAccount.findMany({ where: { branchId } });
-    const shared = rows.find((r) => r.userId === 0);
     for (const user of await branchCallers(branchId)) {
-      const account = effectiveAccount(rows.find((r) => r.userId === user.id), shared);
-      if (account) result.push({ userId: user.id, branchId, webPassword: webPassword(user.id, branchId), ...account });
+      for (const { account } of linesFor(rows, user.id)) {
+        result.push({ userId: user.id, branchId, webPassword: webPassword(user.id, branchId), ...account });
+      }
     }
   }
   return result;
@@ -102,16 +118,28 @@ export async function syncAsterisk(): Promise<void> {
   writeIfChanged("extensions_crm.conf", config.extensions);
 }
 
+function dump(file: string): string {
+  try {
+    return fs.readFileSync(path.join(TELEPHONY_DIR, file), "utf8");
+  } catch {
+    return "";
+  }
+}
+
 // trunk key → registered or not, from the list the Asterisk container dumps.
 function registrations(): Map<string, boolean> {
-  try {
-    const text = fs.readFileSync(path.join(TELEPHONY_DIR, "registrations.txt"), "utf8");
-    return new Map(
-      [...text.matchAll(/^\s*trunk-([0-9a-f]{12})\/\S+\s+\S+\s+(\S+)/gm)].map((m) => [m[1], m[2] === "Registered"])
-    );
-  } catch {
-    return new Map();
-  }
+  return new Map(
+    [...dump("registrations.txt").matchAll(/^\s*trunk-([0-9a-f]{12})\/\S+\s+\S+\s+(\S+)/gm)].map((m) => [m[1], m[2] === "Registered"])
+  );
+}
+
+// trunk key → round trip to the PBX in ms; null = it doesn't answer pings.
+function pings(): Map<string, number | null> {
+  return new Map(
+    [...dump("contacts.txt").matchAll(/trunk-([0-9a-f]{12})-ping\/\S+\s+\S+\s+(\S+)\s+(\S+)/g)]
+      .filter((m) => m[2] === "Avail" || m[2].startsWith("Unavail"))
+      .map((m) => [m[1], m[2] === "Avail" && Number.isFinite(Number(m[3])) ? Math.round(Number(m[3])) : null])
+  );
 }
 
 export async function myTelephony(userId: number, branchId: number) {
@@ -119,26 +147,26 @@ export async function myTelephony(userId: number, branchId: number) {
   const enabled = !!branch?.softphoneEnabled && asteriskRunning();
   // A SUPERADMIN belongs to no branch: without an account of their own there is nothing to sign in to.
   const caller = (await branchCallers(branchId)).some((u) => u.id === userId);
-  const rows = await prisma.telephonyAccount.findMany({ where: { branchId, userId: { in: [0, userId] } } });
-  const own = rows.find((r) => r.userId === userId);
-  const shared = rows.find((r) => r.userId === 0);
-  const account = effectiveAccount(own, shared);
-  const registered = account ? (registrations().get(trunkKey(account)) ?? false) : false;
+  const rows = await prisma.telephonyAccount.findMany({ where: { branchId, userId: { in: [0, userId] } }, orderBy: { id: "asc" } });
+  const status = registrations();
+  const lines = linesFor(rows, userId).map((l) => ({ key: l.key, name: l.name, registered: status.get(l.key) ?? false }));
   return {
     enabled,
-    registered,
-    sip: enabled && account && caller ? { user: webUserName(userId, branchId), password: webPassword(userId, branchId) } : null,
-    account: publicRow(own),
+    lines,
+    sip: enabled && lines.length && caller ? { user: webUserName(userId, branchId), password: webPassword(userId, branchId) } : null,
+    accounts: rows.filter((r) => r.userId === userId).map(publicRow),
     // What applies when the user's own fields are left empty.
-    shared: { server: shared?.server ?? "", transport: shared?.transport ?? "udp", login: shared?.login ?? "" },
+    shared: rows.filter((r) => r.userId === 0).map((r) => ({ name: r.name, server: r.server, transport: r.transport, login: r.login })),
   };
 }
 
-const publicRow = (row: Row | undefined) => ({
-  server: row?.server ?? "",
-  transport: row?.transport ?? "udp",
-  login: row?.login ?? "",
-  hasPassword: !!row?.secret,
+const publicRow = (row: Row) => ({
+  id: row.id,
+  name: row.name,
+  server: row.server,
+  transport: row.transport,
+  login: row.login,
+  hasPassword: !!row.secret,
 });
 
 export async function branchTelephony(branchId: number) {
@@ -146,27 +174,25 @@ export async function branchTelephony(branchId: number) {
     where: { id: branchId },
     select: { softphoneEnabled: true, recordingDays: true },
   });
-  const rows = await prisma.telephonyAccount.findMany({ where: { branchId } });
-  const shared = rows.find((r) => r.userId === 0);
+  const rows = await prisma.telephonyAccount.findMany({ where: { branchId }, orderBy: { id: "asc" } });
   const status = registrations();
+  const ping = pings();
+  // Each PBX in use, for the ping table.
+  const servers = new Map<string, { name: string; server: string; ping: number | null | undefined }>();
   const users = (await branchCallers(branchId)).map((u) => {
-    const own = rows.find((r) => r.userId === u.id);
-    const account = effectiveAccount(own, shared);
-    return {
-      id: u.id,
-      fullName: u.fullName,
-      account: publicRow(own),
-      configured: !!account,
-      registered: account ? (status.get(trunkKey(account)) ?? false) : false,
-      effective: account ? `${account.login}@${account.server}` : null,
-    };
+    const lines = linesFor(rows, u.id).map((l) => {
+      servers.set(l.account.server, { name: l.name, server: l.account.server, ping: ping.has(l.key) ? ping.get(l.key) : servers.get(l.account.server)?.ping });
+      return { name: l.name, effective: `${l.account.login}@${l.account.server}`, registered: status.get(l.key) ?? false };
+    });
+    return { id: u.id, fullName: u.fullName, accounts: rows.filter((r) => r.userId === u.id).map(publicRow), lines };
   });
   return {
     installed: asteriskRunning(),
     enabled: branch.softphoneEnabled,
     recordingDays: branch.recordingDays,
-    shared: publicRow(shared),
+    shared: rows.filter((r) => r.userId === 0).map(publicRow),
     users,
+    servers: [...servers.values()].map((s) => ({ ...s, ping: s.ping === undefined ? "unknown" : s.ping })),
   };
 }
 
@@ -176,6 +202,9 @@ const LOCAL = /^(localhost|0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d
 const LOGIN = /^[a-z0-9._+-]{1,64}$/i;
 
 export interface AccountInput {
+  // The row being edited; without it the row of that name is created or updated.
+  id?: number;
+  name: string;
   server: string;
   transport: "udp" | "tcp";
   login: string;
@@ -184,6 +213,7 @@ export interface AccountInput {
 }
 
 export async function saveAccount(branchId: number, userId: number, input: AccountInput) {
+  const name = input.name.trim();
   const server = input.server.trim();
   const login = input.login.trim();
   if (server && (!SERVER.test(server) || LOCAL.test(server))) {
@@ -197,20 +227,23 @@ export async function saveAccount(branchId: number, userId: number, input: Accou
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
     if (user?.role !== Role.SUPERADMIN) throw new DomainError(404, "Менеджер не найден в этом филиале");
   }
-  const existing = await prisma.telephonyAccount.findUnique({ where: { branchId_userId: { branchId, userId } } });
+  const sameName = await prisma.telephonyAccount.findUnique({ where: { branchId_userId_name: { branchId, userId, name } } });
+  let existing = sameName;
+  if (input.id !== undefined) {
+    existing = await prisma.telephonyAccount.findFirst({ where: { id: input.id, branchId, userId } });
+    if (!existing) throw new DomainError(404, "Учётная запись не найдена");
+    if (sameName && sameName.id !== existing.id) throw new DomainError(400, "Телефония с таким названием уже есть");
+  }
   // A password belongs to its login: a new login needs a new one.
   const secret = input.password ? encrypt(input.password) : existing && existing.login === login ? existing.secret : "";
-  const data = { server, transport: input.transport, login, secret: login ? secret : "" };
-  await prisma.telephonyAccount.upsert({
-    where: { branchId_userId: { branchId, userId } },
-    create: { branchId, userId, ...data },
-    update: data,
-  });
+  const data = { name, server, transport: input.transport, login, secret: login ? secret : "" };
+  if (existing) await prisma.telephonyAccount.update({ where: { id: existing.id }, data });
+  else await prisma.telephonyAccount.create({ data: { branchId, userId, ...data } });
   await syncAsterisk();
 }
 
-export async function deleteAccount(branchId: number, userId: number) {
-  await prisma.telephonyAccount.deleteMany({ where: { branchId, userId } });
+export async function deleteAccount(branchId: number, userId: number, id: number) {
+  await prisma.telephonyAccount.deleteMany({ where: { id, branchId, userId } });
   await syncAsterisk();
 }
 

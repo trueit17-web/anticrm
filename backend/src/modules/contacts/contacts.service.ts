@@ -1397,7 +1397,7 @@ export async function removeExcludedContacts() {
 // Excel export of a base: contacts not yet taken into work + НДЗ
 // ---------------------------------------------------------------------------
 
-function splitExtraInfo(extraInfo: string | null): { label: string; value: string }[] {
+export function splitExtraInfo(extraInfo: string | null): { label: string; value: string }[] {
   if (!extraInfo) return [];
   const fields: { label: string; value: string }[] = [];
   let address: { label: string; value: string } | null = null;

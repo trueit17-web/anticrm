@@ -65,6 +65,7 @@ export interface Branch {
   // one is currently set.
   hasDadataApiKey: boolean;
   hasDadataSecretKey: boolean;
+  geocoder: "2gis" | "nominatim";
   hasTwogisApiKey: boolean;
 }
 
