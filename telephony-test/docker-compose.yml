@@ -22,6 +22,7 @@ services:
     volumes:
       - ./web/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./web/index.html:/usr/share/nginx/html/index.html:ro
+      - ./web/jssip.js:/usr/share/nginx/html/jssip.js:ro
       # сертификат CRM, только чтение
       - certs:/etc/letsencrypt:ro
 

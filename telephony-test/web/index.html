@@ -25,7 +25,7 @@
 <div id="log"></div>
 
 <script type="module">
-  import JsSIP from "https://cdn.jsdelivr.net/npm/jssip@3.10.1/+esm";
+  import JsSIP from "./jssip.js";
 
   const $ = (id) => document.getElementById(id);
   const log = (text) => { $("log").textContent += new Date().toLocaleTimeString() + "  " + text + "\n"; };

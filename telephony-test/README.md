@@ -34,6 +34,7 @@ nano .env
 ```
 
 ```
+# только домен, без https:// и /
 DOMAIN=домен_вашей_CRM
 PUBLIC_IP=внешний_IP_сервера
 CERT_VOLUME=имя_тома_из_docker_volume_ls
